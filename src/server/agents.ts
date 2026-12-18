@@ -25,6 +25,7 @@ export interface Agents {
   needsLogin: Set<AgentId>;
   storage: Storage;
   cwd: string;
+  onSessionTitle?(agent: AgentId, sessionId: string, title: string): void;
 }
 
 export function createAgents(storage: Storage): Agents {
@@ -104,7 +105,12 @@ async function launch(agents: Agents, id: AgentId): Promise<RunningAgent> {
       const deny = params.options.find(option => option.kind === 'reject_once');
       return { outcome: deny ? { outcome: 'selected', optionId: deny.optionId } : { outcome: 'cancelled' } };
     })
-    .onNotification('session/update', ({ params }) => { updates.get(params.sessionId)?.(params.update); })
+    .onNotification('session/update', ({ params }) => {
+      if (params.update.sessionUpdate === 'session_info_update' && params.update.title) {
+        agents.onSessionTitle?.(id, params.sessionId, params.update.title);
+      }
+      updates.get(params.sessionId)?.(params.update);
+    })
     .connect(ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>));
   child.on('error', error => connection.close(error));
   child.on('close', () => connection.close(new Error(`${agentNames[id]} disconnected.`)));

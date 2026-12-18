@@ -7,7 +7,7 @@ import type { EventEmitter } from 'node:events';
 import { z } from 'zod';
 import { articleResourceBytes, epubCfiVersion } from '../shared/model.js';
 import type { ThreadEvent } from '../shared/model.js';
-import { addArticle, addFile, addHighlight, addNote, addThread, fail, openSample, prepareReaderCopy, relinkFile, requireDocument, retainFile, savePosition, sourceFile, touch, updateArticleTitle, updateNote } from './library.js';
+import { addArticle, addFile, addHighlight, addNote, addThread, fail, linkHighlight, openSample, prepareReaderCopy, relinkFile, requireDocument, retainFile, savePosition, sourceFile, touch, updateArticleTitle, updateNote } from './library.js';
 import { articleDigest, requireWebArticle, saveSnapshot, saveSnapshotAsset, snapshotInput } from './article-snapshot.js';
 import { exportLibrary } from './files.js';
 import { agentStatus, readingSession, signInCodex, stopAgent } from './agents.js';
@@ -189,8 +189,13 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
       return;
     }
     if (method === 'POST' && action === 'turns') {
-      const data = await input(request, z.object({ question: shortText, nearby: z.boolean().default(true), search: z.boolean().default(false) }));
-      json(response, startTurn(chat, id, data.question, data.nearby, data.search), 202); return;
+      const data = await input(request, z.object({ question: shortText, nearby: z.boolean().default(true), search: z.boolean().default(false), highlightId: identifier.nullable().optional() }));
+      json(response, startTurn(chat, id, data.question, data.nearby, data.search, data.highlightId), 202); return;
+    }
+    if (method === 'POST' && action === 'highlights') {
+      const { highlightId } = await input(request, z.object({ highlightId: identifier }));
+      linkHighlight(storage, id, highlightId);
+      json(response, { linked: true }); return;
     }
     if (method === 'POST' && action === 'stop') { await cancelTurn(chat, id); json(response, { stopped: true }); return; }
   }

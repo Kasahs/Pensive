@@ -40,7 +40,7 @@ export function PromptInput({ value, onChange, onSend, onStop, busy, disabled, s
     }
   }
   return <form className="prompt-input" onSubmit={submit}>
-    <textarea value={value} onChange={event => onChange(event.target.value)} onKeyDown={keyboard} placeholder="Ask about what you’re reading…" aria-label="Question for the agent" maxLength={20000} rows={2} />
+    <textarea value={value} disabled={disabled} onChange={event => onChange(event.target.value)} onKeyDown={keyboard} placeholder="Ask about what you’re reading…" aria-label="Question for the agent" maxLength={20000} rows={2} />
     <div className="prompt-footer"><div className="prompt-options">{footer}<button type="button" className="prompt-search" aria-pressed={search} onClick={() => onSearch(!search)} title="Search web"><Globe2 size={15} /><span>Web</span></button></div>
       {busy ? <button type="button" className="prompt-send primary" onClick={onStop} title="Stop reply"><Square size={13} fill="currentColor" /></button> : <button type="submit" className="prompt-send primary" disabled={!value.trim() || disabled} title="Send question"><ArrowUp size={18} /></button>}
     </div>

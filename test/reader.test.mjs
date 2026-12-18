@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import test from 'node:test';
@@ -27,6 +28,10 @@ test('the local library survives source moves and restores from verified bytes',
   const passage = { quote: 'backup content', before: 'Reader', after: '', location: 'Page 1', anchor: { kind: 'pdf', pages: [{ page: 1, start: 7, end: 21, rectangles: [{ x: .1, y: .2, width: .2, height: .02 }] }] } };
   const highlight = await post(`/documents/${document.id}/highlights`, passage);
   assert.equal((await post(`/documents/${document.id}/highlights`, passage)).id, highlight.id);
+  const second = await post(`/documents/${document.id}/highlights`, { ...passage, quote: 'Reader backup content', anchor: { ...passage.anchor, pages: [{ ...passage.anchor.pages[0], start: 0 }] } });
+  const thread = await post(`/documents/${document.id}/threads`, { agent: 'codex', highlightId: highlight.id });
+  await post(`/threads/${thread.id}/highlights`, { highlightId: second.id });
+  await post(`/threads/${thread.id}/highlights`, { highlightId: second.id });
   const note = await post(`/highlights/${highlight.id}/notes`, { body: 'Keep these bytes' });
   await localJson(service.socket, `/v1/notes/${note.id}`, 'PATCH', { body: 'Keep this annotation', revision: 1 });
   await assert.rejects(localJson(service.socket, `/v1/notes/${note.id}`, 'PATCH', { body: 'Stale write', revision: 1 }), /changed in another window/);
@@ -46,7 +51,9 @@ test('the local library survives source moves and restores from verified bytes',
   const restored = await startService(restoredRoot);
   try {
     const item = await localJson(restored.socket, `/v1/documents/${document.id}`);
-    assert.equal(item.highlights[0].notes[0].body, 'Keep this annotation');
+    assert.equal(item.highlights.find(mark => mark.id === highlight.id).notes[0].body, 'Keep this annotation');
+    assert.deepEqual(item.highlights.map(mark => mark.threadCount), [1, 1]);
+    assert.deepEqual(new Set(item.threads[0].highlightIds), new Set([highlight.id, second.id]));
     assert.equal(item.document.retained, true);
     assert.deepEqual(item.document.position, { page: 7, layout: 'spread' });
     assert.equal((await localJson(restored.socket, '/v1/settings')).theme, 'dark');
@@ -56,6 +63,31 @@ test('the local library survives source moves and restores from verified bytes',
     for await (const chunk of range) chunks.push(chunk);
     assert.deepEqual(Buffer.concat(chunks), bytes.subarray(0, 8));
   } finally { await restored.close(); }
+});
+
+test('opening a version 2 profile preserves the original highlight and chat link', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'reader-chat-migration-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const service = await startService(root);
+  let doc, highlight, thread;
+  try {
+    doc = await localJson(service.socket, '/v1/documents/sample', 'POST');
+    highlight = await localJson(service.socket, `/v1/documents/${doc.id}/highlights`, 'POST', {
+      anchor: { kind: 'article', start: 0, end: 18 }, quote: 'There is a small p', before: '', after: '', location: 'Article',
+    });
+    thread = await localJson(service.socket, `/v1/documents/${doc.id}/threads`, 'POST', { agent: 'codex', highlightId: highlight.id });
+  } finally { await service.close(); }
+  const oldDatabase = new DatabaseSync(join(root, 'reader.sqlite'));
+  try { oldDatabase.exec('DROP TABLE thread_highlights; PRAGMA user_version=2;'); }
+  finally { oldDatabase.close(); }
+
+  const reopened = await startService(root);
+  try {
+    const detail = await localJson(reopened.socket, `/v1/documents/${doc.id}`);
+    assert.equal(detail.highlights[0].threadCount, 1);
+    assert.equal(detail.threads[0].id, thread.id);
+    assert.deepEqual(detail.threads[0].highlightIds, [highlight.id]);
+  } finally { await reopened.close(); }
 });
 
 test('web article entries and their saved resources survive a library backup', async t => {
@@ -128,6 +160,9 @@ test('ACP streams saved rich output and preserves an interrupted reply', async t
   const doc = await localJson(service.socket, '/v1/documents/sample', 'POST');
   const thread = await localJson(service.socket, `/v1/documents/${doc.id}/threads`, 'POST', { agent: 'codex' });
   const turnPath = `/v1/threads/${thread.id}`;
+  const highlight = await localJson(service.socket, `/v1/documents/${doc.id}/highlights`, 'POST', {
+    anchor: { kind: 'article', start: 0, end: 16 }, quote: 'There is a small', before: '', after: 'pause', location: 'Article',
+  });
   async function waitFor(predicate) {
     for (let attempt = 0; attempt < 100; attempt++) {
       const turns = await localJson(service.socket, turnPath);
@@ -136,15 +171,20 @@ test('ACP streams saved rich output and preserves an interrupted reply', async t
     }
     assert.fail('The turn did not reach its expected state.');
   }
-  await localJson(service.socket, `${turnPath}/turns`, 'POST', { question: 'Explain with a chart' });
+  await assert.rejects(localJson(service.socket, `${turnPath}/turns`, 'POST', { question: 'Explain with a chart', highlightId: highlight.id }), /not attached/);
+  await localJson(service.socket, `${turnPath}/highlights`, 'POST', { highlightId: highlight.id });
+  await localJson(service.socket, `${turnPath}/turns`, 'POST', { question: 'Explain with a chart', highlightId: highlight.id, nearby: false });
   const finished = await waitFor(turn => turn?.status !== 'streaming');
   assert.equal(finished.status, 'completed', finished.error);
   assert.match(finished.reply, /```jsx/);
+  assert.equal(finished.context.quote, 'There is a small');
+  assert.equal(finished.context.after, '');
   assert.equal(finished.sources[0].url, 'https://www.rfc-editor.org/rfc/rfc9110.html');
-  await localJson(service.socket, `${turnPath}/turns`, 'POST', { question: 'Wait for cancellation' });
+  await localJson(service.socket, `${turnPath}/turns`, 'POST', { question: 'Wait for cancellation', highlightId: null });
   await waitFor(turn => turn?.reply.length > 0 && turn.status === 'streaming');
   await localJson(service.socket, `${turnPath}/stop`, 'POST');
   const stopped = await waitFor(turn => turn?.status !== 'streaming');
   assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.context.quote, '');
   assert.match(stopped.reply, /A highlight keeps/);
 });

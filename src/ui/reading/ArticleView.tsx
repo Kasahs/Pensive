@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { assetPath, documentPath, errorText, openLink } from '../api.js';
 import { readingScrollBehavior } from './motion.js';
-import { markedRange, nearby, offsets, selectionBox } from './selection.js';
+import { containsPoint, markedRange, nearby, offsets, selectionBox } from './selection.js';
 import type { ReadingViewProps } from './navigation.js';
 
 const headingSelector = 'h1, h2, h3, h4, h5, h6';
@@ -11,6 +11,7 @@ const headingSelector = 'h1, h2, h3, h4, h5, h6';
 export default function ArticleView({ document: item, highlights, events, scale, controls, onNavigation }: ReadingViewProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const marks = useRef<{ id: string; range: Range }[]>([]);
   const firstPosition = useRef(item.position.offset ?? 0);
   const [html, setHtml] = useState('');
   const [problem, setProblem] = useState('');
@@ -36,6 +37,8 @@ export default function ArticleView({ document: item, highlights, events, scale,
     }
     return body.innerHTML;
   }, [html, item.id]);
+  // Keep the text nodes and the saved highlight ranges attached across companion updates.
+  const markup = useMemo(() => ({ __html: clean }), [clean]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -108,13 +111,14 @@ export default function ArticleView({ document: item, highlights, events, scale,
 
   useEffect(() => {
     if (!content.current || !clean || !CSS.highlights) return;
-    const ranges: Range[] = [];
+    const ranges: { id: string; range: Range }[] = [];
     for (const saved of highlights) if (saved.anchor.kind === 'article') {
       const mark = markedRange(content.current, saved.anchor.start, saved.anchor.end, saved.quote);
-      if (mark) ranges.push(mark);
+      if (mark) ranges.push({ id: saved.id, range: mark });
     }
-    CSS.highlights.set('reader-saved', new Highlight(...ranges));
-    return () => { CSS.highlights.delete('reader-saved'); };
+    marks.current = ranges;
+    CSS.highlights.set('reader-saved', new Highlight(...ranges.map(mark => mark.range)));
+    return () => { marks.current = []; CSS.highlights.delete('reader-saved'); };
   }, [clean, highlights]);
 
   useEffect(() => {
@@ -143,10 +147,14 @@ export default function ArticleView({ document: item, highlights, events, scale,
   return <div className="reading-scroll article-scroll" ref={scroll}>
       {problem ? <div className="reader-message" role="alert">{problem}</div> : !clean ? <div className="reader-message reader-loading">Opening article…</div> : <article className="article-sheet" style={{ '--reading-size': String(scale) } as React.CSSProperties}>
         <header className="article-heading"><div className="article-source">{item.url ? new URL(item.url).hostname.replace(/^www\./, '') : 'Reader sample'}</div><h1>{item.title}</h1>{item.byline && <p className="article-byline">{item.byline}</p>}</header>
-        <div ref={content} className="article-body" onMouseUp={select} onKeyUp={select} onClick={event => {
+        <div ref={content} className="article-body" onMouseUp={select} onKeyUp={select} onPointerMove={event => {
+          const { clientX: x, clientY: y, buttons } = event;
+          const mark = buttons ? undefined : marks.current.findLast(({ range }) => containsPoint(range.getClientRects(), x, y));
+          events.onHighlightHover?.(mark ? { id: mark.id, x, y } : null);
+        }} onPointerLeave={() => events.onHighlightHover?.(null)} onClick={event => {
           const link = (event.target as Element).closest('a[href]');
           if (link) { event.preventDefault(); openLink(link.getAttribute('href') ?? ''); }
-        }} dangerouslySetInnerHTML={{ __html: clean }} />
+        }} dangerouslySetInnerHTML={markup} />
       </article>}
     </div>;
 }

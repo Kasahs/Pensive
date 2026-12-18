@@ -1,21 +1,22 @@
 // Shows a document’s annotations and threads, and streams the active conversation.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, Highlighter, MessageCircle, NotebookPen, PanelRightClose, Plus, Sparkles, WandSparkles } from 'lucide-react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, Highlighter, MessageCircle, MessageSquarePlus, NotebookPen, PanelRightClose, Plus, Sparkles, WandSparkles, X } from 'lucide-react';
 import { agentNames } from '../../shared/model.js';
 import type { AgentId, DocumentDetail, Highlight, Note, Thread, ThreadEvent, Turn } from '../../shared/model.js';
 import { api, assetPath, errorText } from '../api.js';
+import { chatCountLabel } from '../reading/selection.js';
 import { Conversation, Message, MessageContent, PromptInput, Sources } from './elements.js';
 
 const RichReply = lazy(() => import('../rich/RichReply.js'));
 
 export interface DrawerFocus { tab: 'highlights' | 'chats'; highlightId?: string; threadId?: string; note?: boolean }
 
-export default function SidePanel({ detail, focus, defaultAgent, onFocus, onClose, onJump, onRefresh, onSettings }: {
-  detail: DocumentDetail; focus: DrawerFocus; defaultAgent: AgentId;
-  onFocus(focus: DrawerFocus): void; onClose(): void; onJump(highlight: Highlight): void; onRefresh(): Promise<void>; onSettings(): void;
+export default function SidePanel({ detail, focus, defaultAgent, savingPassage, onFocus, onClose, onJump, onRefresh, onAttach, onSettings }: {
+  detail: DocumentDetail; focus: DrawerFocus; defaultAgent: AgentId; savingPassage: boolean;
+  onFocus(focus: DrawerFocus): void; onClose(): void; onJump(highlight: Highlight): void; onRefresh(): Promise<void>; onAttach(highlightId: string): void; onSettings(): void;
 }) {
   const activeHighlight = detail.highlights.find(mark => mark.id === focus.highlightId);
-  const [thread, setThread] = useState<Thread>();
+  const thread = detail.threads.find(item => item.id === focus.threadId);
   const [agent, setAgent] = useState(defaultAgent);
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState(false);
@@ -26,18 +27,26 @@ export default function SidePanel({ detail, focus, defaultAgent, onFocus, onClos
   const [problem, setProblem] = useState('');
   const [newNote, setNewNote] = useState(false);
   const noteBox = useRef<HTMLTextAreaElement>(null);
-  const threadId = thread?.id;
-  const relatedThreads = detail.threads.filter(item => item.highlightId === focus.highlightId);
+  const lastFocus = useRef(focus);
+  const latestFocus = useRef(focus);
+  const createdThread = useRef<string | undefined>(undefined);
+  latestFocus.current = focus;
+  const threadId = focus.threadId;
+  const highlightId = activeHighlight?.id;
+  const relatedThreads = highlightId ? detail.threads.filter(item => item.highlightIds.includes(highlightId)) : [];
   const current = turns.at(-1);
   const busy = sending || current?.status === 'streaming';
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const previous = lastFocus.current;
     setProblem('');
-    setDraft('');
-    setNearby(true);
+    if (previous.threadId !== focus.threadId && (!focus.threadId || createdThread.current !== focus.threadId)) setDraft('');
+    if (!focus.threadId && focus.highlightId && previous.highlightId !== focus.highlightId) setDraft('');
+    if (previous.highlightId !== focus.highlightId) setNearby(true);
+    if (createdThread.current === focus.threadId) createdThread.current = undefined;
     setNewNote(Boolean(focus.note));
-    setThread(focus.tab === 'chats' ? detail.threads.find(item => item.id === focus.threadId) ?? detail.threads.filter(item => item.highlightId === focus.highlightId).at(-1) : undefined);
-  }, [focus, detail.document.id]); // A change of selection starts a fresh composer context.
+    lastFocus.current = focus;
+  }, [focus]);
 
   useEffect(() => { if (newNote) noteBox.current?.focus(); }, [newNote]);
 
@@ -56,33 +65,49 @@ export default function SidePanel({ detail, focus, defaultAgent, onFocus, onClos
         const reply = item.reply.slice(0, event.offset) + event.text + item.reply.slice(event.offset + event.text.length);
         return { ...item, reply };
       }));
-      else setSearching(event.active);
+      else if (event.type === 'search') setSearching(event.active);
+      else if (event.type === 'title') void onRefresh().catch(() => undefined);
     };
     stream.addEventListener('error', () => {
       void api<Turn[]>(`/threads/${threadId}`).then(saved => { if (stream.readyState !== EventSource.CLOSED) setTurns(saved); }).catch(() => undefined);
     });
     return () => stream.close();
-  }, [threadId]);
+  }, [threadId, onRefresh]);
 
   function chooseThread(next?: Thread) {
     setProblem('');
     setDraft('');
     setNearby(true);
-    setThread(next);
+    const highlightId = focus.highlightId && (!next || next.highlightIds.includes(focus.highlightId)) ? focus.highlightId : next?.highlightId;
+    onFocus({ tab: 'chats', highlightId, threadId: next?.id });
   }
 
   async function send() {
     if (!draft.trim() || busy) return;
     setProblem('');
     setSending(true);
+    let targetId = threadId;
     try {
-      const target = thread ?? await api<Thread>(`/documents/${detail.document.id}/threads`, 'POST', { highlightId: focus.highlightId, agent });
-      if (!thread) { setThread(target); await onRefresh(); }
-      const accepted = await api<Turn>(`/threads/${target.id}/turns`, 'POST', { question: draft.trim(), nearby, search });
-      setTurns(saved => saved.some(item => item.id === accepted.id) ? saved : [...saved, accepted]);
-      setDraft('');
-      setNearby(true);
-    } catch (error) { setProblem(errorText(error)); }
+      if (!targetId) {
+        const target = await api<Thread>(`/documents/${detail.document.id}/threads`, 'POST', { highlightId: focus.highlightId, agent });
+        targetId = target.id;
+        if (latestFocus.current === focus) {
+          createdThread.current = targetId;
+          const next = { ...focus, threadId: targetId };
+          latestFocus.current = next;
+          onFocus(next);
+        }
+        void onRefresh().catch(() => undefined);
+      }
+      const accepted = await api<Turn>(`/threads/${targetId}/turns`, 'POST', { question: draft.trim(), nearby, search, highlightId: focus.highlightId ?? null });
+      if (latestFocus.current.threadId === targetId) {
+        setTurns(saved => saved.some(item => item.id === accepted.id) ? saved : [...saved, accepted]);
+        setDraft(current => current === draft ? '' : current);
+        setNearby(true);
+      }
+    } catch (error) {
+      if (latestFocus.current.threadId === targetId) setProblem(errorText(error));
+    }
     finally { setSending(false); }
   }
 
@@ -96,42 +121,52 @@ export default function SidePanel({ detail, focus, defaultAgent, onFocus, onClos
   return <aside className="assistant-panel" aria-label="Highlights and AI chats">
     <div className="panel-heading"><div className="panel-heading-icon"><Sparkles size={17} /></div><div><h2>Reading companion</h2><p title={detail.document.title}>{detail.document.title}</p></div><button className="icon-button" title="Hide reading companion" onClick={onClose}><PanelRightClose size={17} /></button></div>
     <nav className="panel-tabs" aria-label="Reading companion tabs">
-      <button className={focus.tab === 'highlights' ? 'selected' : ''} onClick={() => onFocus({ tab: 'highlights', highlightId: focus.highlightId })}><Highlighter size={15} /> Highlights <small>{detail.highlights.length}</small></button>
-      <button className={focus.tab === 'chats' ? 'selected' : ''} onClick={() => onFocus({ tab: 'chats', highlightId: focus.highlightId })}><MessageCircle size={15} /> Chats <small>{detail.threads.length}</small></button>
+      <button className={focus.tab === 'highlights' ? 'selected' : ''} onClick={() => onFocus({ ...focus, tab: 'highlights', note: false })}><Highlighter size={15} /> Highlights <small>{detail.highlights.length}</small></button>
+      <button className={focus.tab === 'chats' ? 'selected' : ''} onClick={() => {
+        const highlightId = thread && !thread.highlightIds.includes(focus.highlightId ?? '') ? thread.highlightId : focus.highlightId;
+        onFocus({ tab: 'chats', highlightId, threadId });
+      }}><MessageCircle size={15} /> Chats <small>{detail.threads.length}</small></button>
     </nav>
     {focus.tab === 'highlights' ? <div className="annotation-list">
       {detail.highlights.length === 0 && <div className="panel-empty"><Highlighter size={26} /><h3>Keep a passage</h3><p>Select text in the reading pane to highlight it, write a note, or ask an agent.</p></div>}
       {detail.highlights.map(mark => <section className={`annotation-card ${activeHighlight?.id === mark.id ? 'active' : ''}`} key={mark.id}>
-        <button className="annotation-title" onClick={() => { onFocus({ tab: 'highlights', highlightId: mark.id === activeHighlight?.id ? undefined : mark.id }); onJump(mark); }}>
+        <button className="annotation-title" aria-expanded={mark.id === activeHighlight?.id} onClick={() => { onFocus({ tab: 'highlights', highlightId: mark.id === activeHighlight?.id ? undefined : mark.id, threadId }); onJump(mark); }}>
           <span className="mark-line"><span><Highlighter size={12} /> {mark.location}</span><ArrowUpRight size={14} /></span><span className="annotation-quote">{mark.quote}</span>
-          <span className="annotation-meta">{mark.notes.length} {mark.notes.length === 1 ? 'note' : 'notes'} <span>·</span> {mark.threadCount} {mark.threadCount === 1 ? 'chat' : 'chats'}</span>
+          <span className="annotation-meta">{mark.notes.length} {mark.notes.length === 1 ? 'note' : 'notes'} <span>·</span><span className="annotation-chat-count"><MessageCircle size={11} />{chatCountLabel(mark.threadCount)}</span></span>
         </button>
         {activeHighlight?.id === mark.id && <div className="annotation-details">
           {mark.notes.map(entry => <NoteEditor key={entry.id} note={entry} onSaved={onRefresh} />)}
           {newNote && <NoteEditor inputRef={noteBox} onNew={note} onCancel={() => setNewNote(false)} />}
-          <div className="annotation-actions"><button className="text-button" onClick={() => setNewNote(true)}><Plus size={15} /> Add note</button><button className="text-button accent" onClick={() => onFocus({ tab: 'chats', highlightId: mark.id })}><MessageCircle size={15} /> {mark.threadCount ? 'Open chats' : 'Ask AI'}</button></div>
+          <div className="annotation-actions">
+            <button className="text-button" onClick={() => setNewNote(true)}><Plus size={15} /> Add note</button>
+            <button className="text-button accent" onClick={() => { setDraft(''); onFocus({ tab: 'chats', highlightId: mark.id }); }}><MessageSquarePlus size={15} /> New AI chat</button>
+            <button className="text-button" disabled={!detail.threads.length} onClick={() => onAttach(mark.id)}><MessageCircle size={15} /> Add to chat</button>
+          </div>
+          {relatedThreads.length > 0 && <ul className="linked-chats" aria-label="Chats linked to this highlight">
+            {relatedThreads.map(item => <li key={item.id}><button className="chat-list-item" onClick={() => onFocus({ tab: 'chats', highlightId: mark.id, threadId: item.id })}>
+              <MessageCircle size={14} /><span><strong>{item.title}</strong><small>{agentNames[item.agent]}</small></span>
+            </button></li>)}
+          </ul>}
         </div>}
       </section>)}
     </div> : <>
       <div className="thread-toolbar">
-        {activeHighlight ? <button className="text-button" onClick={() => onFocus({ tab: 'chats' })}><ArrowLeft size={14} /> Document chats</button> : <span><BookOpen size={14} /> This document</span>}
+        {activeHighlight ? <button className="text-button" onClick={() => onFocus({ tab: 'highlights', highlightId: activeHighlight.id, threadId })}><ArrowLeft size={14} /> Highlight</button> : <span><BookOpen size={14} /> This document</span>}
         <button className="icon-button small" title="New conversation" onClick={() => chooseThread()}><Plus size={16} /></button>
       </div>
-      {detail.threads.length > 0 && <label className="thread-picker"><span className="sr-only">Conversation</span><select value={thread?.id ?? ''} onChange={event => {
-        const picked = detail.threads.find(item => item.id === event.target.value);
-        if (picked && picked.highlightId !== focus.highlightId) onFocus({ tab: 'chats', highlightId: picked.highlightId, threadId: picked.id });
-        chooseThread(picked);
-      }}><option value="">New conversation</option>{(activeHighlight ? relatedThreads : detail.threads).map((item, index) => <option value={item.id} key={item.id}>{agentNames[item.agent]} · {item.title}{relatedThreads.length > 1 ? ` (${index + 1})` : ''}</option>)}</select><ChevronDown size={13} /></label>}
+      {detail.threads.length > 0 && <label className="thread-picker"><span className="sr-only">Conversation</span><select value={threadId ?? ''} onChange={event => chooseThread(detail.threads.find(item => item.id === event.target.value))}>
+        <option value="">New conversation</option>{detail.threads.map(item => <option value={item.id} key={item.id}>{item.title} · {agentNames[item.agent]}</option>)}
+      </select><ChevronDown size={13} /></label>}
       <Conversation key={threadId ?? 'draft'}>
         {!turns.length && <div className="panel-empty chat-empty"><WandSparkles size={25} /><h3>{activeHighlight ? 'Explore this passage' : 'Ask as you read'}</h3><p>{activeHighlight ? 'Ask a question about the selected text or look up a source.' : 'Talk through an idea with Codex or Grok Build.'}</p></div>}
         {turns.map(turn => <TurnView key={turn.id} turn={turn} agent={thread?.agent ?? agent} searching={searching && turn.id === current?.id} documentId={detail.document.id} onSettings={onSettings} />)}
       </Conversation>
       <div className="chat-compose">
-        {activeHighlight && <div className="context-preview"><button className="context-label" onClick={() => onJump(activeHighlight)}><Highlighter size={13} /> {activeHighlight.location} <ArrowUpRight size={12} /></button><blockquote>{activeHighlight.quote}</blockquote>
+        {activeHighlight && <div className="context-preview"><div className="context-heading"><button className="context-label" onClick={() => onJump(activeHighlight)}><Highlighter size={13} /> {activeHighlight.location} <ArrowUpRight size={12} /></button><button className="icon-button small" title="Remove passage from this prompt" onClick={() => onFocus({ tab: 'chats', threadId })}><X size={13} /></button></div><blockquote>{activeHighlight.quote}</blockquote>
           {(activeHighlight.before || activeHighlight.after) && <details><summary>Nearby text</summary><label><input type="checkbox" checked={nearby} onChange={event => setNearby(event.target.checked)} /> Include nearby text</label>{nearby && <div className="context-nearby">{activeHighlight.before && <p>{activeHighlight.before}</p>}{activeHighlight.after && <p>{activeHighlight.after}</p>}</div>}</details>}
         </div>}
         {problem && <div className="panel-error" role="alert">{problem}</div>}
-        <PromptInput value={draft} onChange={setDraft} onSend={() => { void send(); }} busy={Boolean(busy)} disabled={false} search={search} onSearch={setSearch} onStop={() => { if (threadId) void api(`/threads/${threadId}/stop`, 'POST').catch(error => setProblem(errorText(error))); }} footer={
+        <PromptInput value={draft} onChange={setDraft} onSend={() => { void send(); }} busy={Boolean(busy)} disabled={savingPassage} search={search} onSearch={setSearch} onStop={() => { if (threadId) void api(`/threads/${threadId}/stop`, 'POST').catch(error => setProblem(errorText(error))); }} footer={
           <label className="agent-select"><Sparkles size={14} /><select value={thread?.agent ?? agent} disabled={Boolean(thread)} aria-label="AI agent" onChange={event => setAgent(event.target.value as AgentId)}><option value="codex">Codex</option><option value="grok">Grok Build</option></select></label>
         } />
       </div>

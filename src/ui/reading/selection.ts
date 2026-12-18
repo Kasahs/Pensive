@@ -3,13 +3,26 @@ import type { Highlight, Passage, Position } from '../../shared/model.js';
 
 export interface SelectionBox { passage: Passage; x: number; y: number }
 export interface Jump { highlight: Highlight; request: number }
+export interface HighlightHover { id: string; x: number; y: number }
 
 export interface ReadingEvents {
   onSelection(selection: SelectionBox | null): void;
   onPosition(position: Position): void;
   onMissing(message: string): void;
   onHighlight(id: string): void;
+  onHighlightHover?(hover: HighlightHover | null): void;
   jump: Jump | null;
+}
+
+export function chatCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'chat' : 'chats'}`;
+}
+
+export function containsPoint(rects: Iterable<DOMRect>, x: number, y: number): boolean {
+  for (const rect of rects) {
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true;
+  }
+  return false;
 }
 
 export function offsets(root: Element, selection: Range): { start: number; end: number } {

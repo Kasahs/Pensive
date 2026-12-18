@@ -96,7 +96,7 @@ export async function restoreLibrary(source: string, destination: string): Promi
     if (error.code !== 'ENOENT') throw error;
   });
   const manifest = JSON.parse(await readFile(join(source, 'manifest.json'), 'utf8')) as BackupManifest;
-  if (manifest.format !== 'reader-library' || ![1, schemaVersion].includes(manifest.version) || !Array.isArray(manifest.files) || !/^[a-f0-9]{64}$/.test(manifest.database)) {
+  if (manifest.format !== 'reader-library' || !Number.isInteger(manifest.version) || manifest.version < 1 || manifest.version > schemaVersion || !Array.isArray(manifest.files) || !/^[a-f0-9]{64}$/.test(manifest.database)) {
     throw new Error('This folder is not a compatible Reader backup.');
   }
   const stage = `${target}.${randomUUID()}.part`;

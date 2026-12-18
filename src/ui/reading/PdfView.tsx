@@ -10,7 +10,7 @@ import { readingScrollBehavior } from './motion.js';
 import type { ContentsEntry, ReadingViewProps } from './navigation.js';
 import { renderPdfLinks, resolvePdfDestination } from './pdfLinks.js';
 import type { PdfDestination, PdfLinkActions, PdfLocation, PdfOutline } from './pdfLinks.js';
-import { nearby, offsets, selectionBox } from './selection.js';
+import { containsPoint, nearby, offsets, selectionBox } from './selection.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -320,7 +320,14 @@ export default memo(function PdfView({ document, highlights, events, layout, sca
 
   return <div className="reading-scroll pdf-scroll" ref={scroll} onScroll={handleScroll}
     onScrollEnd={() => { requestedScroll.current = false; }} onWheel={() => { requestedScroll.current = false; }}
-    onPointerDown={() => { requestedScroll.current = false; }} onMouseUp={select} onKeyUp={select}>
+    onPointerDown={() => { requestedScroll.current = false; events.onHighlightHover?.(null); }}
+    onPointerMove={event => {
+      const { clientX: x, clientY: y, buttons } = event;
+      const page = (event.target as Element).closest('.pdf-page');
+      const mark = buttons || !page ? undefined : Array.from(page.querySelectorAll<HTMLElement>('[data-highlight-id]'))
+        .findLast(element => containsPoint(element.getClientRects(), x, y));
+      events.onHighlightHover?.(mark?.dataset.highlightId ? { id: mark.dataset.highlightId, x, y } : null);
+    }} onPointerLeave={() => events.onHighlightHover?.(null)} onMouseUp={select} onKeyUp={select}>
     {problem ? <div className="reader-message" role="alert">{problem}</div> : !pdf ? <div className="reader-message reader-loading">Opening PDF…</div> :
       layout === 'scroll' ? <div className="pdf-pages">{allPages.map(number => renderPage(number, visible.has(number) || selectionPages.current.has(number)))}</div> :
         <div className="pdf-spreads">{/* Pre-render neighbours so a finished page can replace the current one directly. */}
@@ -372,6 +379,6 @@ const PdfPage = memo(function PdfPage({ pdf, page, maxWidth, maxHeight, scale, i
   const places = highlights.flatMap(mark => mark.anchor.kind === 'pdf' ? mark.anchor.pages.filter(range => range.page === page).flatMap(range => range.rectangles.map((rect, index) => ({ rect, index, id: mark.id }))) : []);
   return <section className="pdf-page" data-page={page} style={{ width, aspectRatio: aspect }} aria-label={`PDF page ${page}`}>
     {active && <><canvas ref={canvas} className="pdf-canvas" /><div ref={text} className="textLayer pdf-text-layer" /><div ref={links} className="pdf-link-layer" />{error && <p className="pdf-failure">{error}</p>}</>}
-    {active && places.map(({ rect, index, id }) => <button key={`${id}-${index}`} className="pdf-mark" tabIndex={-1} title="Saved highlight" onClick={() => onHighlight(id)} style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` } as CSSProperties} />)}
+    {active && places.map(({ rect, index, id }) => <button key={`${id}-${index}`} className="pdf-mark" tabIndex={-1} data-highlight-id={id} title="Saved highlight" onClick={() => onHighlight(id)} style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` } as CSSProperties} />)}
   </section>;
 });

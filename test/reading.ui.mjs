@@ -208,7 +208,7 @@ test('document links and dismissal work alongside page turns and saved reading p
       selection.removeAllRanges();
       selection.addRange(range);
     });
-    const selectionMenu = pane.getByRole('toolbar', { name: 'Selected passage' });
+    const selectionMenu = page.getByRole('toolbar', { name: 'Selected passage' });
     await selectSnippet();
     await selectionMenu.waitFor();
     await page.keyboard.press('Escape');

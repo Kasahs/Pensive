@@ -9,6 +9,8 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
   const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
   let headings: HTMLElement[] = [];
   let highlights: ArticleHighlight[] = [];
+  let marks: { id: string; range: Range }[] = [];
+  let hovered: string | undefined;
   let previousStatus = '';
   let updateTimer: number | undefined;
   let pendingJump: number | undefined;
@@ -55,11 +57,17 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
 
   function paint() {
     if (!CSS.highlights) return;
-    const ranges = highlights.flatMap(highlight => {
+    marks = highlights.flatMap(highlight => {
       const range = findRange(highlight);
-      return range ? [range] : [];
+      return range ? [{ id: highlight.id, range }] : [];
     });
-    CSS.highlights.set('reader-article', new Highlight(...ranges));
+    CSS.highlights.set('reader-article', new Highlight(...marks.map(mark => mark.range)));
+  }
+
+  function clearHover() {
+    if (!hovered) return;
+    hovered = undefined;
+    send('highlight-hover', null);
   }
 
   function select() {
@@ -132,15 +140,26 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
 
   window.addEventListener('DOMContentLoaded', () => {
     void webFrame.insertCSS('::highlight(reader-article) { background-color: #ffcf49a6; }', { cssOrigin: 'user' });
+    document.documentElement.addEventListener('pointerleave', clearHover);
     new MutationObserver(updatePage).observe(document.body, { childList: true, subtree: true, characterData: true });
     new ResizeObserver(updatePage).observe(document.body);
   }, { once: true });
   document.addEventListener('pointerdown', event => { if (event.isTrusted && event.button === 0) send('outside'); }, true);
+  document.addEventListener('pointermove', event => {
+    if (!event.isTrusted || !configured || event.buttons) { clearHover(); return; }
+    const { clientX: x, clientY: y } = event;
+    const id = marks.findLast(({ range }) => Array.from(range.getClientRects()).some(rect =>
+      x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom))?.id;
+    if (id === hovered) return;
+    hovered = id;
+    send('highlight-hover', id ? { id, x, y } : null);
+  }, true);
   document.addEventListener('pointerup', event => { if (event.isTrusted && event.button === 0) requestAnimationFrame(select); }, true);
   document.addEventListener('keydown', event => { if (event.isTrusted && event.key === 'Escape' && !event.repeat) send('escape'); }, true);
   document.addEventListener('keyup', event => { if (event.isTrusted && (event.shiftKey || event.key === 'Shift')) select(); });
   let scrollTimer: number | undefined;
   document.addEventListener('scroll', () => {
+    clearHover();
     clearTimeout(scrollTimer);
     scrollTimer = window.setTimeout(status, 150);
   }, { passive: true });

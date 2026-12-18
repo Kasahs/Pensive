@@ -240,7 +240,17 @@ export function addThread(storage: Storage, documentId: string, highlightId: str
     title = (JSON.parse(String(row.passage)) as Passage).quote.replace(/\s+/g, ' ').slice(0, 78) || doc.title;
   }
   const id = randomUUID();
-  storage.db.prepare('INSERT INTO threads(id,document_id,highlight_id,agent,title,created_at) VALUES(?,?,?,?,?,?)')
-    .run(id, documentId, highlightId ?? null, agent, title, new Date().toISOString());
-  return threadView(threadRow(storage, id)!);
+  return transaction(storage, () => {
+    storage.db.prepare('INSERT INTO threads(id,document_id,highlight_id,agent,title,created_at) VALUES(?,?,?,?,?,?)')
+      .run(id, documentId, highlightId ?? null, agent, title, new Date().toISOString());
+    if (highlightId) linkHighlight(storage, id, highlightId);
+    return threadView(threadRow(storage, id)!);
+  });
+}
+
+export function linkHighlight(storage: Storage, threadId: string, highlightId: string): void {
+  const linked = storage.db.prepare(`SELECT h.id FROM highlights h JOIN threads t ON t.document_id=h.document_id
+    WHERE t.id=? AND h.id=?`).get(threadId, highlightId);
+  if (!linked) fail(404, 'The highlight is unavailable in this conversation’s document.');
+  storage.db.prepare('INSERT INTO thread_highlights(thread_id,highlight_id) VALUES(?,?) ON CONFLICT DO NOTHING').run(threadId, highlightId);
 }

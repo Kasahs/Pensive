@@ -98,6 +98,7 @@ export interface Thread {
   id: string;
   documentId: string;
   highlightId?: string;
+  highlightIds: string[];
   agent: AgentId;
   title: string;
   createdAt: string;
@@ -149,4 +150,5 @@ export type ThreadEvent =
   | { type: 'snapshot'; turns: Turn[] }
   | { type: 'turn'; turn: Turn }
   | { type: 'chunk'; id: string; offset: number; text: string }
-  | { type: 'search'; active: boolean };
+  | { type: 'search'; active: boolean }
+  | { type: 'title'; title: string };

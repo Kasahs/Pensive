@@ -1,12 +1,13 @@
 // Checks rendered Reader button contrast through rest, hover, press, focus, and disabled states.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import electronPath from 'electron';
 import { _electron } from 'playwright';
+import { localJson, profileSocket } from '../dist/node/server/local.js';
 
 test('interactive colors stay readable across Reader surfaces in both themes', async t => {
   const root = fileURLToPath(new URL('../', import.meta.url));
@@ -19,6 +20,7 @@ test('interactive colors stay readable across Reader surfaces in both themes', a
   });
   try {
     const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const library = page.getByRole('region', { name: 'Library', exact: true });
     await library.getByRole('button', { name: /Open sample/ }).waitFor();
     for (const theme of ['light', 'dark']) {
@@ -61,7 +63,7 @@ test('interactive colors stay readable across Reader surfaces in both themes', a
     for (const theme of ['light', 'dark']) {
       await changeTheme(page, theme);
       await checkButton(page, toolbar.getByRole('button', { name: 'Note', exact: true }), `${theme} selection action`);
-      await checkButton(page, toolbar.getByRole('button', { name: 'Ask AI', exact: true }), `${theme} selection primary`);
+      await checkButton(page, toolbar.getByRole('button', { name: 'New AI chat', exact: true }), `${theme} selection primary`);
     }
     await toolbar.getByRole('button', { name: 'Note', exact: true }).click();
     const note = page.getByRole('textbox', { name: 'Note', exact: true });
@@ -75,7 +77,7 @@ test('interactive colors stay readable across Reader surfaces in both themes', a
     }
     await note.fill('A note for the control state test.');
     await saveNote.click();
-    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await page.getByRole('button', { name: 'New AI chat', exact: true }).click();
     const query = page.getByRole('textbox', { name: 'Question for the agent' });
     const send = page.getByRole('button', { name: 'Send question', exact: true });
     const web = page.getByRole('button', { name: 'Web', exact: true });
@@ -88,6 +90,87 @@ test('interactive colors stay readable across Reader surfaces in both themes', a
       await checkButton(page, send, `${theme} send`);
       await query.clear();
     }
+  } finally { await app.close(); }
+});
+
+test('a highlight opens only its linked chats and can be attached without sending a turn', async t => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const profile = await mkdtemp(join(tmpdir(), 'reader-highlight-chats-'));
+  const packaged = process.env.READER_APP;
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  const app = await _electron.launch({
+    executablePath: packaged ? join(packaged, 'Contents', 'MacOS', 'Reader') : electronPath,
+    args: [...(packaged ? [] : [root]), '--data-dir', profile],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    page.setDefaultTimeout(10000);
+    const sample = page.getByRole('button', { name: /Open sample/ });
+    await sample.waitFor();
+    const socket = profileSocket(await realpath(profile));
+    const fixture = fileURLToPath(new URL('./fixtures/agent.mjs', import.meta.url));
+    await localJson(socket, '/v1/settings', 'PATCH', { agent: 'codex', theme: 'light', executables: { codex: fixture } });
+    await sample.click();
+
+    const paragraphs = page.locator('.article-body p');
+    const toolbar = page.getByRole('toolbar', { name: 'Selected passage' });
+    const panel = page.getByRole('complementary', { name: 'Highlights and AI chats' });
+    const composer = panel.getByRole('textbox', { name: 'Question for the agent' });
+    const picker = panel.getByRole('combobox', { name: 'Conversation' });
+    async function select(index, action) {
+      await paragraphs.nth(index).evaluate(node => {
+        node.scrollIntoView({ block: 'center' });
+        const range = document.createRange();
+        range.setStart(node.firstChild, 0);
+        range.setEnd(node.firstChild, 35);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+      await toolbar.getByRole('button', { name: action, exact: true }).click();
+    }
+    async function ask(question) {
+      await composer.fill(question);
+      await panel.getByRole('button', { name: 'Send question', exact: true }).click();
+      await picker.locator('option', { hasText: `Reading chat: ${question}` }).waitFor({ state: 'attached' });
+    }
+
+    await select(0, 'New AI chat');
+    await ask('First passage');
+    const firstThread = await picker.inputValue();
+    await select(1, 'Add to chat');
+    const dialog = page.getByRole('dialog', { name: 'Add to chat' });
+    await dialog.getByRole('button', { name: /First passage.*Current chat/ }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await picker.inputValue(), firstThread);
+    assert.equal((await localJson(socket, `/v1/threads/${firstThread}`)).length, 1);
+    assert.match(await panel.locator('.context-preview blockquote').textContent(), /A margin gives the pause/);
+
+    await select(1, 'New AI chat');
+    await picker.locator('option:checked', { hasText: 'New conversation' }).waitFor({ state: 'attached' });
+    await ask('Second passage');
+    assert.notEqual(await picker.inputValue(), firstThread);
+    await panel.getByRole('button', { name: /^Highlights/ }).click();
+    const first = panel.getByRole('button', { name: /There is a small pause.*1 chat/ });
+    await first.click();
+    const linked = panel.getByRole('list', { name: 'Chats linked to this highlight' });
+    assert.equal(await linked.getByRole('button').count(), 1);
+    await linked.getByRole('button', { name: /First passage/ }).click();
+    assert.equal(await picker.inputValue(), firstThread);
+    await panel.getByText('First passage', { exact: true }).waitFor();
+
+    await paragraphs.nth(1).scrollIntoViewIfNeeded();
+    const point = await paragraphs.nth(1).evaluate(async node => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const range = document.createRange();
+      range.setStart(node.firstChild, 0);
+      range.setEnd(node.firstChild, 10);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.move(point.x, point.y);
+    await page.getByRole('tooltip').filter({ hasText: '2 chats' }).waitFor();
   } finally { await app.close(); }
 });
 

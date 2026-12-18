@@ -15,7 +15,7 @@ export interface DocumentRow {
   article_snapshot: string | null;
 }
 
-export const schemaVersion = 2;
+export const schemaVersion = 3;
 export const defaultSettings: Settings = { agent: 'codex', theme: 'system', executables: {} };
 
 export function openStorage(root: string): Storage {
@@ -76,6 +76,18 @@ export function openStorage(root: string): Storage {
     PRAGMA user_version=2;
     COMMIT;
   `);
+  if (version < 3) db.exec(`
+    BEGIN;
+    CREATE TABLE thread_highlights (
+      thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+      highlight_id TEXT NOT NULL REFERENCES highlights(id) ON DELETE CASCADE,
+      PRIMARY KEY (thread_id, highlight_id)
+    );
+    CREATE INDEX thread_highlights_highlight ON thread_highlights(highlight_id);
+    INSERT INTO thread_highlights SELECT id, highlight_id FROM threads WHERE highlight_id IS NOT NULL;
+    PRAGMA user_version=3;
+    COMMIT;
+  `);
   return { root, db };
 }
 
@@ -120,8 +132,8 @@ export function recentDocuments(storage: Storage): DocumentRecord[] {
 
 type ThreadRow = { id: string; document_id: string; highlight_id: string | null; agent: AgentId; title: string; created_at: string; session_id: string | null; session_host: string | null };
 
-export function threadView(row: ThreadRow): Thread {
-  return { id: row.id, documentId: row.document_id, highlightId: row.highlight_id ?? undefined, agent: row.agent, title: row.title, createdAt: row.created_at };
+export function threadView(row: ThreadRow, highlightIds = row.highlight_id ? [row.highlight_id] : []): Thread {
+  return { id: row.id, documentId: row.document_id, highlightId: row.highlight_id ?? undefined, highlightIds, agent: row.agent, title: row.title, createdAt: row.created_at };
 }
 
 export function threadRow(storage: Storage, id: string): ThreadRow | undefined {
@@ -135,17 +147,26 @@ export function noteView(row: NoteRow): Note {
 }
 
 export function readDetail(storage: Storage, row: DocumentRow): DocumentDetail {
-  const threads = (storage.db.prepare('SELECT * FROM threads WHERE document_id=? ORDER BY created_at, rowid').all(row.id) as unknown as ThreadRow[]).map(threadView);
+  const threadRows = storage.db.prepare('SELECT * FROM threads WHERE document_id=? ORDER BY created_at, rowid').all(row.id) as unknown as ThreadRow[];
+  const links = storage.db.prepare(`SELECT th.thread_id, th.highlight_id FROM thread_highlights th
+    JOIN threads t ON t.id=th.thread_id WHERE t.document_id=?`).all(row.id) as { thread_id: string; highlight_id: string }[];
   const notes = (storage.db.prepare(`SELECT n.* FROM notes n JOIN highlights h ON h.id=n.highlight_id
     WHERE h.document_id=? ORDER BY n.rowid`).all(row.id) as unknown as NoteRow[]).map(noteView);
   const groupedNotes = new Map<string, Note[]>();
   const counts = new Map<string, number>();
+  const linkedHighlights = new Map<string, string[]>();
+  for (const link of links) {
+    const group = linkedHighlights.get(link.thread_id);
+    if (group) group.push(link.highlight_id);
+    else linkedHighlights.set(link.thread_id, [link.highlight_id]);
+    counts.set(link.highlight_id, (counts.get(link.highlight_id) ?? 0) + 1);
+  }
+  const threads = threadRows.map(thread => threadView(thread, linkedHighlights.get(thread.id) ?? []));
   for (const note of notes) {
     const group = groupedNotes.get(note.highlightId);
     if (group) group.push(note);
     else groupedNotes.set(note.highlightId, [note]);
   }
-  for (const thread of threads) if (thread.highlightId) counts.set(thread.highlightId, (counts.get(thread.highlightId) ?? 0) + 1);
   const highlights = storage.db.prepare('SELECT id, passage, created_at FROM highlights WHERE document_id=?').all(row.id).map(saved => {
     const id = String(saved.id);
     return {

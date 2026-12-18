@@ -14,7 +14,7 @@ import { configureEpubContent, epubLink, epubLinkDestination, remapLegacyEpubCfi
 import { readingScrollBehavior } from './motion.js';
 import { pageTurn } from './navigation.js';
 import type { ContentsEntry, PageTurn, ReadingViewProps } from './navigation.js';
-import { nearby, selectionBox } from './selection.js';
+import { containsPoint, nearby, selectionBox } from './selection.js';
 
 type Chapter = ContentsEntry & { href: string };
 type EpubNavigation = 'next' | 'previous' | 'jump' | 'reflow';
@@ -211,7 +211,18 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
       rendition.themes.fontSize(`${Math.round(initialScale.current * 112)}%`);
       rendition.hooks.content.register((contents: Contents) => {
         applyPalette(contents.document);
-        listenForDismissal(contents.document, contents.window.frameElement);
+        const frame = contents.window.frameElement;
+        listenForDismissal(contents.document, frame);
+        contents.document.addEventListener('pointermove', event => {
+          if (!frame || event.buttons) { status.current.events.onHighlightHover?.(null); return; }
+          const origin = frame.getBoundingClientRect();
+          const x = origin.left + event.clientX;
+          const y = origin.top + event.clientY;
+          const marks = frame.parentElement?.querySelectorAll<SVGGElement>('.reader-epub-highlight');
+          const mark = marks && Array.from(marks).findLast(item => Array.from(item.children).some(rect => containsPoint(rect.getClientRects(), x, y)));
+          status.current.events.onHighlightHover?.(mark?.dataset.id ? { id: mark.dataset.id, x, y } : null);
+        });
+        contents.document.documentElement.addEventListener('pointerleave', () => status.current.events.onHighlightHover?.(null));
         function followLink(event: MouseEvent) {
           if (event.type === 'auxclick' && event.button !== 1) return;
           const target = (event.target as Element | null)?.closest?.('a');

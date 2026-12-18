@@ -1,19 +1,21 @@
 // Hosts the reader, its discreet controls, the contents drawer, and passage actions.
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, Ellipsis, FileText, FileWarning, FolderOpen, Highlighter, Link2, ListTree, Minus, NotebookPen, PanelRight, Plus, Rows3, Settings2, Sparkles, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, Ellipsis, FileText, FileWarning, FolderOpen, Highlighter, Link2, ListTree, MessageCircle, MessageSquarePlus, Minus, NotebookPen, PanelRight, Plus, Rows3, Settings2, X } from 'lucide-react';
 import type { DocumentDetail, DocumentRecord, ReadingLayout } from '../../shared/model.js';
 import { openLink } from '../api.js';
 import { useDismissible } from '../dismissal.js';
 import { pageTurn } from './navigation.js';
 import type { PageTurn, ReadingControls, ReadingNavigation } from './navigation.js';
-import type { ReadingEvents, SelectionBox } from './selection.js';
+import { chatCountLabel } from './selection.js';
+import type { HighlightHover, ReadingEvents, SelectionBox } from './selection.js';
 
 const Article = lazy(() => import('./ArticleView.js'));
 const WebArticle = lazy(() => import('./WebArticle.js'));
 const Pdf = lazy(() => import('./PdfView.js'));
 const Epub = lazy(() => import('./EpubView.js'));
 
-export type PassageAction = 'highlight' | 'note' | 'ask';
+export type PassageAction = 'highlight' | 'note' | 'chat' | 'attach';
 
 export interface ReaderActions {
   library(): void;
@@ -48,7 +50,11 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const [titleHovered, setTitleHovered] = useState(false);
   const [titleFocused, setTitleFocused] = useState(false);
   const [fitsSpread, setFitsSpread] = useState(true);
+  const [hover, setHover] = useState<HighlightHover | null>(null);
   const [articleToolbar, setArticleToolbar] = useState<HTMLDivElement | null>(null);
+  const onHighlightHover = useCallback((next: HighlightHover | null) => {
+    setHover(previous => previous?.id === next?.id ? previous : next);
+  }, []);
   const pane = useRef<HTMLElement>(null);
   const controls = useRef<ReadingControls | null>(null);
   const contentsOpened = useRef(false);
@@ -114,8 +120,11 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const scaleStep = pdf ? .15 : .1;
   const outline = navigation?.contents ?? [];
   const pageCount = navigation?.pages?.count ?? 0;
-  const viewProps = { document, highlights, events, layout, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
-  return <section className="reading-pane" aria-label="Reading pane" ref={pane} data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}>
+  const hoveredHighlight = !selection && !blocked && hover ? highlights.find(mark => mark.id === hover.id) : undefined;
+  const viewProps = { document, highlights, events: { ...events, onHighlightHover }, layout, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
+  const selectionInset = Math.min(186, window.innerWidth / 2);
+  return <section className="reading-pane" aria-label="Reading pane" ref={pane} data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}
+    onPointerLeave={() => setHover(null)} onScrollCapture={() => setHover(null)}>
     <header className="reading-titlebar" data-menu-open={Boolean(menu)}
       onPointerEnter={() => setTitleHovered(true)} onPointerLeave={() => setTitleHovered(false)}
       onFocus={event => setTitleFocused(event.target.matches(':focus-visible'))} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setTitleFocused(false); }}>
@@ -184,11 +193,13 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
       </nav>}
     </aside>
     {navigation && document.available && <ReadingFooter navigation={navigation} onTurn={turn} onPage={page => controls.current?.openPage?.(page)} />}
-    {selection && <div className="selection-tools" ref={selectionPanel} role="toolbar" aria-label="Selected passage" style={{ left: Math.min(window.innerWidth - 165, Math.max(165, selection.x)), top: Math.max(58, selection.y - 51) }} onMouseDown={event => event.preventDefault()} onClick={() => controls.current?.clearSelection?.()}>
+    {hoveredHighlight && hover && <div className="highlight-tooltip" role="tooltip" style={{ left: Math.min(window.innerWidth - 60, Math.max(60, hover.x)), top: Math.max(52, hover.y - 31) }}><MessageCircle size={12} />{chatCountLabel(hoveredHighlight.threadCount)}</div>}
+    {selection && createPortal(<div className="selection-tools" ref={selectionPanel} role="toolbar" aria-label="Selected passage" style={{ left: Math.min(window.innerWidth - selectionInset, Math.max(selectionInset, selection.x)), top: Math.max(58, selection.y - 53) }} onMouseDown={event => event.preventDefault()} onClick={() => controls.current?.clearSelection?.()}>
       <button onClick={() => onAction('highlight')}><Highlighter size={15} /> Highlight</button>
       <button onClick={() => onAction('note')}><NotebookPen size={15} /> Note</button>
-      <button className="selection-ask" onClick={() => onAction('ask')}><Sparkles size={15} /> Ask AI</button>
-    </div>}
+      <button className="selection-ask" onClick={() => onAction('chat')}><MessageSquarePlus size={15} /> New AI chat</button>
+      <button disabled={!detail.threads.length} title={detail.threads.length ? undefined : 'This document has no chats yet'} onClick={() => onAction('attach')}><MessageCircle size={15} /> Add to chat</button>
+    </div>, window.document.body)}
   </section>;
 }
 

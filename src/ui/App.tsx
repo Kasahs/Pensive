@@ -1,7 +1,8 @@
 // Connects the library, document workspace, and companion drawer to the local service.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { BookMarked, Check, FileText, FolderOpen, LibraryBig, Link2, Settings2, X } from 'lucide-react';
+import { BookMarked, Check, FileText, FolderOpen, LibraryBig, Link2, MessageCircle, Settings2, X } from 'lucide-react';
+import { agentNames } from '../shared/model.js';
 import type { DocumentDetail, DocumentRecord, Highlight, Position, Settings as Config } from '../shared/model.js';
 import { api, detail, errorText, library } from './api.js';
 import { listenForDismissal } from './dismissal.js';
@@ -31,8 +32,12 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [focus, setFocus] = useState<DrawerFocus>({ tab: 'highlights' });
   const [selection, setSelection] = useState<SelectionBox | null>(null);
+  const [savingPassage, setSavingPassage] = useState(false);
   const [jump, setJump] = useState<Jump | null>(null);
   const [dialog, setDialog] = useState<'link' | 'settings' | null>(null);
+  const [attachHighlight, setAttachHighlight] = useState<string>();
+  const [attaching, setAttaching] = useState(false);
+  const [attachProblem, setAttachProblem] = useState('');
   const [articleUrl, setArticleUrl] = useState('');
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
@@ -66,6 +71,7 @@ export default function App() {
         setFocus({ tab: 'highlights' });
         setSelection(null);
         setJump(null);
+        setAttachHighlight(undefined);
       };
       if (id !== activeId.current) changeView('book-open', open);
       else open();
@@ -86,7 +92,7 @@ export default function App() {
     const reading = Boolean(activeId.current);
     activeId.current = undefined;
     openNonce.current++;
-    const close = () => { setActive(undefined); setSelection(null); };
+    const close = () => { setActive(undefined); setSelection(null); setAttachHighlight(undefined); };
     if (reading) changeView('book-close', close);
     else close();
     void recents().catch(error => report(errorText(error)));
@@ -171,19 +177,47 @@ export default function App() {
 
   async function savePassage(action: PassageAction) {
     const id = activeId.current;
-    if (!id || !selection) return;
+    if (!id || !selection || savingPassage) return;
     const passage = selection.passage;
+    setSavingPassage(true);
     setSelection(null);
     window.getSelection()?.removeAllRanges();
     try {
       const highlight = await api<{ id: string }>(`/documents/${id}/highlights`, 'POST', passage);
       if (id !== activeId.current) return;
-      if (action !== 'highlight') {
+      if (action === 'attach') {
+        openChatPicker(highlight.id);
+      } else if (action !== 'highlight') {
         setDrawer(true);
-        setFocus({ tab: action === 'ask' ? 'chats' : 'highlights', highlightId: highlight.id, note: action === 'note' });
+        if (action === 'chat') setFocus({ tab: 'chats', highlightId: highlight.id });
+        else setFocus(current => ({ tab: 'highlights', highlightId: highlight.id, threadId: current.threadId, note: true }));
       } else report('Highlight saved', false);
       await refreshActive();
     } catch (error) { report(errorText(error)); }
+    finally { setSavingPassage(false); }
+  }
+
+  function openChatPicker(highlightId: string) {
+    setAttachProblem('');
+    setAttachHighlight(highlightId);
+  }
+
+  async function attachToChat(threadId: string) {
+    const documentId = activeId.current;
+    const highlightId = attachHighlight;
+    if (!highlightId || attaching) return;
+    setAttaching(true);
+    setAttachProblem('');
+    try {
+      await api(`/threads/${threadId}/highlights`, 'POST', { highlightId });
+      if (activeId.current !== documentId) return;
+      await refreshActive();
+      if (activeId.current !== documentId) return;
+      setAttachHighlight(undefined);
+      setDrawer(true);
+      setFocus({ tab: 'chats', highlightId, threadId });
+    } catch (error) { setAttachProblem(errorText(error)); }
+    finally { setAttaching(false); }
   }
 
   const setPosition = useCallback((id: string, position: Position) => {
@@ -212,19 +246,31 @@ export default function App() {
     {active ? <div className={`reading-workspace ${drawer ? 'drawer-is-open' : ''}`}>
       <Suspense fallback={<div className="reader-message">Opening document…</div>}>
         <ReaderPane key={active.document.id} detail={active} selection={selection} onDocumentUpdate={updateArticle} onAction={action => { void savePassage(action); }}
-          companionOpen={drawer} modalOpen={Boolean(dialog)} actions={{
+          companionOpen={drawer} modalOpen={Boolean(dialog || attachHighlight)} actions={{
             library: showLibrary, openFile: () => { void importFile(); }, openArticle: () => setDialog('link'),
             exportLibrary: () => { void backup(); }, relink: () => { void relink(); }, retain: () => { void retain(); },
             settings: () => setDialog('settings'), toggleCompanion: () => setDrawer(value => !value),
-          }} events={{ onSelection: setSelection, onPosition: position => setPosition(active.document.id, position), onMissing: report, onHighlight: id => { setDrawer(true); setFocus({ tab: 'highlights', highlightId: id }); }, jump }} />
+          }} events={{ onSelection: setSelection, onPosition: position => setPosition(active.document.id, position), onMissing: report, onHighlight: id => { setDrawer(true); setFocus(current => ({ tab: 'highlights', highlightId: id, threadId: current.threadId })); }, jump }} />
       </Suspense>
       <div className="drawer-frame" aria-hidden={!drawer} inert={!drawer}><Suspense fallback={null}>
-        <SidePanel key={active.document.id} detail={active} focus={focus} defaultAgent={settings.agent} onFocus={setFocus} onClose={() => setDrawer(false)} onJump={goTo} onRefresh={refreshActive} onSettings={() => setDialog('settings')} />
+        <SidePanel key={active.document.id} detail={active} focus={focus} defaultAgent={settings.agent} savingPassage={savingPassage} onFocus={setFocus} onClose={() => setDrawer(false)} onJump={goTo} onRefresh={refreshActive} onAttach={openChatPicker} onSettings={() => setDialog('settings')} />
       </Suspense></div>
     </div> : <Library documents={recent} scrollPosition={libraryScroll} onOpen={() => { void importFile(); }} onLink={() => setDialog('link')} onDocument={id => { void openDocument(id); }} onSample={() => { void example(); }} onBackup={() => { void backup(); }} loading={loading} />}
     {dragging && <div className="drop-overlay"><FileText size={30} /><strong>Drop a PDF or EPUB</strong></div>}
     {notice && <div className={`notice ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}>{!notice.error && <Check size={16} />}<span>{notice.message}</span><button className="icon-button small" title="Dismiss message" onClick={() => setNotice(undefined)}><X size={15} /></button></div>}
     {dialog === 'settings' && <Suspense fallback={null}><Settings settings={settings} onChange={setSettings} onClose={() => setDialog(null)} /></Suspense>}
+    {active && attachHighlight && <Modal title="Add to chat" className="link-modal" onClose={() => { if (!attaching) setAttachHighlight(undefined); }}>
+      <header><h2>Add to chat</h2><button className="icon-button" title="Close chat picker" disabled={attaching} onClick={() => setAttachHighlight(undefined)}><X size={18} /></button></header>
+      <div className="attach-chat-list" aria-label="Chats for this document">
+        {[...active.threads].sort((a, b) => Number(b.id === focus.threadId) - Number(a.id === focus.threadId)).map(thread => (
+          <button className="chat-list-item" key={thread.id} disabled={attaching} onClick={() => { void attachToChat(thread.id); }}>
+            <MessageCircle size={15} /><span><strong>{thread.title}</strong><small>{agentNames[thread.agent]}{thread.id === focus.threadId && ' · Current chat'}{thread.highlightIds.includes(attachHighlight) && ' · Already linked'}</small></span>
+          </button>
+        ))}
+        {active.threads.length === 0 && <p>This document has no chats yet.</p>}
+      </div>
+      {attachProblem && <div className="panel-error" role="alert">{attachProblem}</div>}
+    </Modal>}
     {dialog === 'link' && <Modal title="Open article link" className="link-modal" onClose={() => setDialog(null)}>
       <form onSubmit={event => { event.preventDefault(); void openArticle(); }}>
         <header><div><h2>Open a web article</h2><p>Read and highlight the original page.</p></div><button className="icon-button" type="button" title="Close link dialog" onClick={() => setDialog(null)}><X size={18} /></button></header>

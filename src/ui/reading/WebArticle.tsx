@@ -9,7 +9,7 @@ import { errorText, openLink } from '../api.js';
 import { dismissEscape, dismissOutside } from '../dismissal.js';
 import ArticleView from './ArticleView.js';
 import type { ReadingNavigation, ReadingViewProps } from './navigation.js';
-import type { SelectionBox } from './selection.js';
+import type { HighlightHover, SelectionBox } from './selection.js';
 
 const noNavigation: ReadingNavigation = { label: 'Article', previous: false, next: false, contents: [] };
 
@@ -27,6 +27,7 @@ export default function WebArticle(props: ReadingViewProps & { toolbar: HTMLDivE
 
   function clearPassage() {
     props.events.onSelection(null);
+    props.events.onHighlightHover?.(null);
     props.onNavigation(noNavigation);
   }
 
@@ -148,6 +149,12 @@ function CachedPage(props: ReadingViewProps & { offset: RefObject<number> }) {
             handlers.events.onPosition({ webOffset: value });
           }
           break;
+        case 'article:highlight-hover': {
+          const hover = value as HighlightHover | null;
+          const rect = frame.getBoundingClientRect();
+          handlers.events.onHighlightHover?.(hover ? { id: hover.id, x: rect.left + hover.x * handlers.scale, y: rect.top + hover.y * handlers.scale } : null);
+          break;
+        }
         case 'article:selection': {
           const box = value as SelectionBox | null;
           if (!box) { handlers.events.onSelection(null); break; }
