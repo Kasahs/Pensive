@@ -108,15 +108,7 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     await reload().waitFor();
     assert.equal(await reader().getAttribute('aria-pressed'), 'false');
     assert.equal(await page.getByRole('button', { name: 'Read offline', exact: true }).count(), 0);
-    try { await page.locator('.article-browser-status').waitFor({ state: 'hidden', timeout: 10000 }); }
-    catch (error) {
-      console.error('Requests received', requests);
-      console.error(await page.evaluate(async () => {
-        const [article] = await fetch('/v1/library').then(r => r.json());
-        return window.desktop.cacheArticle(article.id, true, 1000, 750).then(() => 'Retry succeeded', error => String(error));
-      }));
-      throw error;
-    }
+    await page.locator('.article-browser-status').waitFor({ state: 'hidden', timeout: 10000 });
     assert.deepEqual(await waitFor(async () => { const state = await guest(original); return state?.dynamic && state.image && state; }), expected);
     assert.deepEqual(await guest('[typeof window.desktop, typeof require]'), ['undefined', 'undefined']);
     assert.equal((await page.evaluate(() => fetch('/v1/library').then(r => r.json())))[0].offlineCopy, true);
