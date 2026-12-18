@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { open, readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute } from 'node:path';
-import { articleResourceBytes } from '../shared/model.js';
+import { articleReaderFormatVersion, articleResourceBytes } from '../shared/model.js';
 import type { AgentId, ArticleResource, ArticleSnapshot, DocumentRecord, Passage, Position, Thread } from '../shared/model.js';
 import { blobPath, documentRow, documentView, noteView, passageKey, threadRow, threadView, transaction } from './storage.js';
 import type { DocumentRow, Storage } from './storage.js';
@@ -65,6 +65,12 @@ export async function retainFile(storage: Storage, id: string): Promise<Document
 }
 
 export async function sourceFile(storage: Storage, row: DocumentRow): Promise<string> {
+  if (row.kind === 'article' && row.article_snapshot && row.pinned && row.reader_format !== articleReaderFormatVersion) {
+    await prepareReaderCopy(storage, row);
+    const current = requireDocument(storage, row.id);
+    if (!current.pinned) fail(409, 'The article was refreshed. Open Reader mode again.');
+    return blobPath(storage.root, current.digest);
+  }
   if (row.pinned) return blobPath(storage.root, row.digest);
   if (row.kind === 'article') fail(404, 'This article has no Reader mode copy.');
   if (!row.path) fail(404, 'Relink the original file to open it.');
@@ -140,16 +146,18 @@ export async function prepareReaderCopy(storage: Storage, row: DocumentRow): Pro
         } catch { /* An unparseable inline image has no usable bytes. */ }
       }
     }));
-    const html = article.html.replace(/ data-reader-image="(\d+)"/g, (_, index: string) => {
-      const image = images[Number(index)];
-      return image ? ` data-reader-asset="${image}"` : ' data-reader-missing="true"';
-    });
+    // Only rewrite attributes on actual image elements. A source-code example can contain this literal text.
+    const html = article.html.replace(/<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/g, tag =>
+      tag.replace(/ data-reader-image="(\d+)"/, (_, index: string) => {
+        const image = images[Number(index)];
+        return image ? ` data-reader-asset="${image}"` : ' data-reader-missing="true"';
+      }));
     const bytes = Buffer.from(html);
     const readerDigest = await storeBuffer(storage.root, bytes);
     // A refresh can finish while Readability is still working on the previous version.
     transaction(storage, () => {
-      const saved = storage.db.prepare(`UPDATE documents SET byline=?,excerpt=?,digest=?,size=?,pinned=1
-        WHERE id=? AND article_snapshot=?`).run(article.byline ?? '', article.excerpt?.slice(0, 400) ?? '', readerDigest, bytes.length, row.id, row.article_snapshot);
+      const saved = storage.db.prepare(`UPDATE documents SET byline=?,excerpt=?,digest=?,size=?,pinned=1,reader_format=?
+        WHERE id=? AND article_snapshot=?`).run(article.byline ?? '', article.excerpt?.slice(0, 400) ?? '', readerDigest, bytes.length, articleReaderFormatVersion, row.id, row.article_snapshot);
       if (!saved.changes) fail(409, 'The page refreshed while Reader mode was being prepared. Try again.');
       const add = storage.db.prepare('INSERT OR IGNORE INTO assets(document_id,digest,mime) VALUES(?,?,?)');
       for (const [digest, mime] of inline) add.run(row.id, digest, mime);

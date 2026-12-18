@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { articleReaderVersion } from '../shared/model.js';
+import { articleReaderFormatVersion, articleReaderVersion } from '../shared/model.js';
 import type { AgentId, ArticleSnapshot, DocumentDetail, DocumentKind, DocumentRecord, Highlight, Note, Passage, Position, Settings, Thread, Turn } from '../shared/model.js';
 
 export interface Storage { root: string; db: DatabaseSync }
@@ -13,9 +13,10 @@ export interface DocumentRow {
   path: string | null; digest: string; mime: string; size: number; mtime: number;
   pinned: number; position: string; created_at: string; opened_at: string;
   article_snapshot: string | null;
+  reader_format: number;
 }
 
-export const schemaVersion = 3;
+export const schemaVersion = 4;
 export const defaultSettings: Settings = { agent: 'codex', theme: 'system', executables: {} };
 
 export function openStorage(root: string): Storage {
@@ -88,6 +89,12 @@ export function openStorage(root: string): Storage {
     PRAGMA user_version=3;
     COMMIT;
   `);
+  if (version < 4) db.exec(`
+    BEGIN;
+    ALTER TABLE documents ADD COLUMN reader_format INTEGER NOT NULL DEFAULT 0;
+    PRAGMA user_version=4;
+    COMMIT;
+  `);
   return { root, db };
 }
 
@@ -115,12 +122,13 @@ export function documentRow(storage: Storage, id: string): DocumentRow | undefin
 export function documentView(storage: Storage, row: DocumentRow): DocumentRecord {
   const libraryCopy = Boolean(row.pinned && existsSync(blobPath(storage.root, row.digest)));
   const readerGraphics = row.article_snapshot ? (JSON.parse(row.article_snapshot) as ArticleSnapshot).reader?.version === articleReaderVersion : false;
+  const readerCopy = libraryCopy && (!row.article_snapshot || row.reader_format === articleReaderFormatVersion);
   return {
     id: row.id, kind: row.kind, title: row.title, byline: row.byline ?? undefined,
     url: row.url ?? undefined, excerpt: row.excerpt ?? undefined,
     position: JSON.parse(row.position) as Position, retained: Boolean(row.pinned),
     available: Boolean(row.url) || (row.pinned ? libraryCopy : Boolean(row.path && existsSync(row.path))),
-    ...(row.kind === 'article' ? { offlineCopy: Boolean(row.article_snapshot), readerCopy: libraryCopy, readerGraphics } : {}),
+    ...(row.kind === 'article' ? { offlineCopy: Boolean(row.article_snapshot), readerCopy, readerGraphics } : {}),
     createdAt: row.created_at, openedAt: row.opened_at,
   };
 }

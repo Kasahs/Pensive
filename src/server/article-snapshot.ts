@@ -87,7 +87,7 @@ export async function saveSnapshot(storage: Storage, row: DocumentRow, snapshot:
     const add = storage.db.prepare('INSERT OR IGNORE INTO assets(document_id,digest,mime) VALUES(?,?,?)');
     for (const [digest, mime] of files) add.run(row.id, digest, mime);
     storage.db.prepare(`UPDATE documents SET article_snapshot=?,title=COALESCE(?,title),
-      digest='',size=0,pinned=0,byline=NULL,excerpt=NULL WHERE id=? AND article_snapshot IS NOT ?`)
+      digest='',size=0,pinned=0,reader_format=0,byline=NULL,excerpt=NULL WHERE id=? AND article_snapshot IS NOT ?`)
       .run(revision, snapshot.title ?? null, row.id, revision);
   });
   return documentView(storage, requireDocument(storage, row.id));

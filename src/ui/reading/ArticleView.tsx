@@ -113,7 +113,7 @@ export default function ArticleView({ document: item, highlights, events, scale,
     if (!content.current || !clean || !CSS.highlights) return;
     const ranges: { id: string; range: Range }[] = [];
     for (const saved of highlights) if (saved.anchor.kind === 'article') {
-      const mark = markedRange(content.current, saved.anchor.start, saved.anchor.end, saved.quote);
+      const mark = markedRange(content.current, saved.anchor.start, saved.anchor.end, saved.quote, saved);
       if (mark) ranges.push({ id: saved.id, range: mark });
     }
     marks.current = ranges;
@@ -125,7 +125,7 @@ export default function ArticleView({ document: item, highlights, events, scale,
     if (!content.current || !scroll.current || !events.jump || !clean) return;
     const { anchor, quote } = events.jump.highlight;
     if (anchor.kind !== 'article') return;
-    const range = markedRange(content.current, anchor.start, anchor.end, quote);
+    const range = markedRange(content.current, anchor.start, anchor.end, quote, events.jump.highlight);
     if (!range) { events.onMissing('Reader could not place this highlight. Its saved quote and notes are still available.'); return; }
     const bounding = scroll.current.getBoundingClientRect();
     scroll.current.scrollTo({ top: scroll.current.scrollTop + range.getBoundingClientRect().top - bounding.top - 100, behavior: readingScrollBehavior() });

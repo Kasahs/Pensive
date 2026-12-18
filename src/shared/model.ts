@@ -26,6 +26,8 @@ export const articleResourceCount = 768;
 export const articleReaderBytes = 6 * 1024 * 1024;
 export const articleGraphicsBytes = 32 * 1024 * 1024;
 export const articleReaderVersion = 1;
+// Version of the simplified article HTML, independent of the cached web page and its graphics.
+export const articleReaderFormatVersion = 1;
 
 export const agentNames: Record<AgentId, string> = { codex: 'Codex', grok: 'Grok Build' };
 // Version 2 identifies CFIs based on the manifest's declared EPUB content type.

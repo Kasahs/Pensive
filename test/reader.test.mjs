@@ -10,7 +10,7 @@ import { setTimeout } from 'node:timers/promises';
 import test from 'node:test';
 import { startService } from '../dist/node/server/service.js';
 import { localJson, localRequest } from '../dist/node/server/local.js';
-import { restoreLibrary } from '../dist/node/server/files.js';
+import { restoreLibrary, storeBuffer } from '../dist/node/server/files.js';
 
 test('the local library survives source moves and restores from verified bytes', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'reader-library-'));
@@ -78,7 +78,7 @@ test('opening a version 2 profile preserves the original highlight and chat link
     thread = await localJson(service.socket, `/v1/documents/${doc.id}/threads`, 'POST', { agent: 'codex', highlightId: highlight.id });
   } finally { await service.close(); }
   const oldDatabase = new DatabaseSync(join(root, 'reader.sqlite'));
-  try { oldDatabase.exec('DROP TABLE thread_highlights; PRAGMA user_version=2;'); }
+  try { oldDatabase.exec('DROP TABLE thread_highlights; ALTER TABLE documents DROP COLUMN reader_format; PRAGMA user_version=2;'); }
   finally { oldDatabase.close(); }
 
   const reopened = await startService(root);
@@ -88,6 +88,54 @@ test('opening a version 2 profile preserves the original highlight and chat link
     assert.equal(detail.threads[0].id, thread.id);
     assert.deepEqual(detail.threads[0].highlightIds, [highlight.id]);
   } finally { await reopened.close(); }
+});
+
+test('an older Reader copy is regenerated from its cached article after a formatting upgrade', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'reader-code-migration-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const initial = await startService(root);
+  const url = 'https://example.com/code-upgrade';
+  const html = Buffer.from('<!doctype html><title>Code example</title><article><p>This is the article introducing the example. Its surrounding text, code and notes must remain available when an older library is opened with an updated Reader format.</p><pre class="language-python">def greet():\n    return \' data-reader-image="0"\'</pre><p>The original explanation follows the example and remains in the saved article.</p></article>');
+  const digest = createHash('sha256').update(html).digest('hex');
+  const article = await localJson(initial.socket, '/v1/documents/article', 'POST', { url });
+  const path = `/v1/documents/${article.id}`;
+  const snapshot = { url, resources: [{ url, status: 200, digest, headers: { 'content-type': 'text/html; charset=utf-8' } }] };
+  const uploaded = await localRequest(initial.socket, `${path}/snapshot/${digest}`, 'PUT', html);
+  for await (const _ of uploaded) {}
+  assert.equal(uploaded.statusCode, 200);
+  await localJson(initial.socket, `${path}/snapshot`, 'PUT', snapshot);
+  const highlight = await localJson(initial.socket, `${path}/highlights`, 'POST', {
+    quote: 'def greet()', before: '', after: '', location: 'Code example', anchor: { kind: 'article', start: 0, end: 11 },
+  });
+  await localJson(initial.socket, `/v1/highlights/${highlight.id}/notes`, 'POST', { body: 'Remember this function' });
+  await initial.close();
+
+  const old = Buffer.from('<p>Copy to clipboard</p><pre>def greet():\n    return "hello"</pre>');
+  const oldDigest = await storeBuffer(root, old);
+  const database = new DatabaseSync(join(root, 'reader.sqlite'));
+  try {
+    database.prepare('UPDATE documents SET digest=?,pinned=1,size=? WHERE id=?').run(oldDigest, old.length, article.id);
+    database.exec('ALTER TABLE documents DROP COLUMN reader_format; PRAGMA user_version=3;');
+  } finally { database.close(); }
+
+  const service = await startService(root);
+  try {
+    const before = await localJson(service.socket, path);
+    assert.equal(before.document.readerCopy, false);
+    // An existing file consumer also receives the regenerated version, entirely from the saved bytes.
+    const response = await localRequest(service.socket, `${path}/file`);
+    const chunks = [];
+    for await (const part of response) chunks.push(part);
+    assert.equal(response.statusCode, 200);
+    const repaired = Buffer.concat(chunks).toString();
+    assert.match(repaired, /class="hljs language-python"/);
+    assert.match(repaired, /data-reader-image="0"/);
+    assert.doesNotMatch(repaired, /Copy to clipboard/);
+    const after = await localJson(service.socket, path);
+    assert.equal(after.document.readerCopy, true);
+    assert.deepEqual(after.highlights, before.highlights);
+    assert.deepEqual(await localJson(service.socket, `${path}/snapshot`), snapshot);
+  } finally { await service.close(); }
 });
 
 test('web article entries and their saved resources survive a library backup', async t => {

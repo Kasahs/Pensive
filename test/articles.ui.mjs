@@ -11,6 +11,10 @@ import electronPath from 'electron';
 import { _electron } from 'playwright';
 
 const quote = 'Field notes travel with the original page.';
+const codeQuote = 'const snapshot = 42;\nreturn snapshot;';
+const snippet = codeQuote + '\nconst longLine = "' + 'x'.repeat(160) + '";';
+const generatedCode = '<div class="enlighter-default enlighter-l-cpp"><div class="enlighter-toolbar">Copy to clipboard</div><div class="enlighter-code"><div class="enlighter"><div>const snapshot = 42;</div><div>return snapshot;</div><div>const longLine</div></div><div class="enlighter-raw">' + snippet + '</div></div></div>' +
+  '<pre class="EnlighterJSRAW enlighter-origin" data-enlighter-language="cpp" hidden>' + snippet + '</pre>';
 const illustrations = '<p>Before the illustrated examples, note the distinction between the visual layout and the article prose.</p>' +
   '<figure><noscript><img src="/custom.svg" alt="Custom lazy diagram"></noscript><img width="96" height="60" alt="Custom lazy diagram" src="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20/%3E" data-src="/custom.svg">' +
   '<figcaption>Custom lazy figure caption</figcaption></figure>' +
@@ -28,7 +32,7 @@ const article = '<!doctype html><meta charset="utf-8"><title>Field notes</title>
   '<main><article><h1>Field notes</h1><p id="quote">' + quote + '</p>' +
   '<p>There is always more on the page than the prose. The author also chose the type, the color of the paper, the visual hierarchy, and the diagrams.</p>' +
   '<h2>At the desk</h2><p>The original design should survive a trip outside an internet connection, and a note belongs to the same passage whichever layout the reader chooses.</p>' +
-  '<img alt="A small diagram" src="/diagram.svg"><p id="dynamic"></p>' + illustrations +
+  '<img alt="A small diagram" src="/diagram.svg"><p id="dynamic"></p>' + illustrations + '<p>The source code has three lines.</p>' + generatedCode +
   '<img id="lazy-diagram" loading="lazy" width="53" height="35" style="margin-top: 4500px" alt="A larger diagram" src="/lazy.svg"></article></main>';
 const fixture = {
   '/article': ['text/html; charset=utf-8', article],
@@ -130,6 +134,23 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     });
     await toolbar.getByRole('button', { name: 'Highlight', exact: true }).click({ timeout: 7000 });
     await waitFor(() => guest('CSS.highlights.get("reader-article")?.size === 1'));
+    await app.evaluate(async ({ webContents }) => {
+      const contents = webContents.getAllWebContents().find(view => view.getType() === 'webview');
+      contents.focus();
+      await contents.executeJavaScript(`(() => {
+        const displayed = document.querySelector('.enlighter');
+        displayed.scrollIntoView({ block: 'center' });
+        const range = document.createRange();
+        range.setStart(displayed.children[0], 0);
+        range.setEnd(displayed.children[1], 1);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      })()`);
+      contents.sendInputEvent({ type: 'keyUp', keyCode: 'Shift' });
+    });
+    await toolbar.getByRole('button', { name: 'Highlight', exact: true }).click({ timeout: 7000 });
+    await waitFor(() => guest('CSS.highlights.get("reader-article")?.size === 2'));
 
     version = 2;
     const requestCount = requests.length;
@@ -145,6 +166,36 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     assert.equal(await page.locator('.article-body h2').textContent(), 'At the desk');
     assert.match(await page.locator('.article-body').textContent(), /Loaded by the original script/);
     const readerBody = page.locator('.article-body');
+    const renderedCode = readerBody.locator('pre > code.language-cpp');
+    assert.equal(await renderedCode.count(), 1);
+    assert.equal(await renderedCode.textContent(), snippet);
+    assert.doesNotMatch(await readerBody.textContent(), /Copy to clipboard/);
+    const codeStyles = await renderedCode.evaluate(code => {
+      const root = document.documentElement;
+      const previous = root.dataset.theme;
+      const result = {};
+      try {
+        for (const theme of ['light', 'dark']) {
+          root.dataset.theme = theme;
+          const pre = code.parentElement;
+          result[theme] = {
+            font: getComputedStyle(code).fontFamily,
+            whiteSpace: getComputedStyle(pre).whiteSpace,
+            horizontalScroll: pre.scrollWidth > pre.clientWidth,
+            foreground: getComputedStyle(code).color,
+            keyword: getComputedStyle(code.querySelector('.hljs-keyword')).color,
+          };
+        }
+      } finally { if (previous) root.dataset.theme = previous; else delete root.dataset.theme; }
+      return result;
+    });
+    for (const theme of ['light', 'dark']) {
+      assert.match(codeStyles[theme].font, /monospace/i);
+      assert.equal(codeStyles[theme].whiteSpace, 'pre');
+      assert.ok(codeStyles[theme].horizontalScroll, 'Long source lines scroll horizontally');
+      assert.notEqual(codeStyles[theme].keyword, codeStyles[theme].foreground, `${theme} syntax colors are visible`);
+    }
+    assert.notEqual(codeStyles.light.keyword, codeStyles.dark.keyword, 'Code colors follow the selected theme');
     const media = await readerBody.evaluate(root => [...root.querySelectorAll('img,figcaption,p')].map(node => node.tagName === 'IMG' ? node.alt : node.textContent));
     for (const expected of ['Custom lazy diagram', 'Custom lazy figure caption', 'Responsive diagram', 'Responsive caption', 'CSS diagram', 'Vector diagram', 'Canvas chart', 'Embedded image', 'Gallery caption']) {
       assert.ok(media.includes(expected), `Reader mode preserved ${expected}`);
@@ -167,7 +218,9 @@ test('a web article is cached on first open and only Reload fetches a new copy',
       });
       assert.ok(rendered.every((channel, index) => Math.abs(channel - pixel[index]) <= 3), `${alt} retained its rendered artwork (${rendered})`);
     }
-    assert.equal(await waitFor(() => page.evaluate(() => CSS.highlights.get('reader-saved')?.size)), 1);
+    await waitFor(() => page.evaluate(() => CSS.highlights.get('reader-saved')?.size === 2));
+    assert.ok(await page.evaluate(expected => [...CSS.highlights.get('reader-saved')].some(range => range.toString() === expected), codeQuote),
+      'A saved code selection follows the source when generated line wrappers disappear');
     assert.equal(requests.length, requestCount, 'Reader mode uses the saved article and its saved images');
     await reader().press('Enter');
     await page.locator('.article-browser-status').waitFor({ state: 'hidden', timeout: 10000 });
@@ -182,7 +235,7 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     await reload().press('Enter');
     await page.locator('.article-body h2').filter({ hasText: 'At the revised desk' }).waitFor({ timeout: 12000 });
     assert.equal(await reader().getAttribute('aria-pressed'), 'true');
-    assert.equal(await waitFor(() => page.evaluate(() => CSS.highlights.get('reader-saved')?.size)), 1);
+    await waitFor(() => page.evaluate(() => CSS.highlights.get('reader-saved')?.size === 2));
     assert.equal(requests.filter(path => path === '/article').length, 2);
     await reader().press('Enter');
     await page.locator('.article-browser-status').waitFor({ state: 'hidden', timeout: 10000 });
@@ -201,6 +254,6 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     await page.locator('.web-article[data-mode="web"]').waitFor();
     await page.locator('.article-browser-status').waitFor({ state: 'hidden', timeout: 10000 });
     assert.deepEqual(await waitFor(async () => { const state = await guest(original); return state?.dynamic && state.image && state; }), revised);
-    assert.equal(await waitFor(() => guest('CSS.highlights.get("reader-article")?.size === 1')), true);
+    assert.equal(await waitFor(() => guest('CSS.highlights.get("reader-article")?.size === 2')), true);
   } finally { await app.close(); }
 });

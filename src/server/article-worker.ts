@@ -1,9 +1,10 @@
-// Extracts article prose and illustrations in their source order, then sanitizes the result.
+// Extracts article prose, code, and illustrations in their source order, then sanitizes the result.
 import { parentPort, workerData } from 'node:worker_threads';
 import { Readability } from '@mozilla/readability';
 import createDOMPurify from 'dompurify';
 import { JSDOM } from 'jsdom';
 import { articleClutter } from '../shared/article-markup.js';
+import { highlightArticleCode, normalizeArticleCode } from './article-code.js';
 
 // A srcset URL can contain commas, including within a data URI. Descriptors end at the next comma.
 function srcset(value: string): string[] {
@@ -54,6 +55,7 @@ try {
   const dom = new JSDOM(Buffer.from(html), { url, contentType });
   const document = dom.window.document;
   const purify = createDOMPurify(dom.window as unknown as Parameters<typeof createDOMPurify>[0]);
+  normalizeArticleCode(document);
   for (const element of document.querySelectorAll(articleClutter)) element.remove();
 
   // The desktop captures styled SVGs as images. Also preserve self-contained SVGs in older or headless archives.
@@ -92,16 +94,25 @@ try {
 
   const blocks = [...document.querySelectorAll(orderedBlocks)];
   blocks.forEach((node, index) => node.setAttribute('data-reader-order', String(index)));
-  const illustrations = blocks.flatMap((node, order) =>
-    node.tagName === 'FIGURE' && node.querySelector('img') && !node.parentElement?.closest('figure') ? [{ node, order }] : []);
+  const protectedBlocks = blocks.flatMap((node, order) =>
+    (node.matches('pre[data-reader-code]') ||
+      (node.tagName === 'FIGURE' && node.querySelector('img') && !node.parentElement?.closest('figure'))) ? [{ node, order }] : []);
 
   const article = new Readability(document.cloneNode(true) as Document, { maxElemsToParse: 45000 }).parse();
   if (!article?.content || article.length == null || article.length < 100) throw new Error('Reader could not find a readable article on this page.');
   const output = document.createElement('div');
   output.innerHTML = article.content;
   const retained = new Map([...output.querySelectorAll('[data-reader-order]')].map(node => [Number(node.getAttribute('data-reader-order')), node]));
-  for (const { node, order } of illustrations) {
-    const existing = retained.get(order);
+  for (const { node, order } of protectedBlocks) {
+    const previous = retained.get(order);
+    const existing = previous && output.contains(previous) ? previous : output.querySelector(`[data-reader-order="${order}"]`);
+    if (node.tagName === 'PRE' && existing) {
+      // Keep the exact original indentation and line breaks when Readability rewrites a block.
+      const copy = node.cloneNode(true) as Element;
+      existing.replaceWith(copy);
+      retained.set(order, copy);
+      continue;
+    }
     const originalImages = [...node.querySelectorAll('img')].filter(image => !image.closest('noscript'));
     if (existing?.tagName === 'FIGURE') {
       if (existing.querySelectorAll('img').length < originalImages.length) {
@@ -111,7 +122,7 @@ try {
       }
       continue;
     }
-    // Restore figures inside the selected article beside their surviving paragraphs.
+    // Restore code and figures inside the selected article beside their surviving paragraphs.
     const root = scope(node);
     const neighbors = [...retained.entries()].filter(([index, element]) => blocks[index] && scope(blocks[index]) === root && output.contains(element));
     const before = neighbors.filter(([index]) => index < order).sort((a, b) => b[0] - a[0])[0];
@@ -138,9 +149,10 @@ try {
     if (!href || !['https:', 'http:'].includes(href.protocol) || href.username || href.password) link.removeAttribute('href');
     else link.setAttribute('href', href.href);
   }
+  highlightArticleCode(output);
   const clean = purify.sanitize(output.innerHTML, {
     ALLOWED_TAGS: ['a', 'abbr', 'article', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'li', 'ol', 'p', 'pre', 'section', 'small', 'span', 'strong', 'sub', 'sup', 'table', 'tbody', 'td', 'th', 'thead', 'tfoot', 'tr', 'ul'],
-    ALLOWED_ATTR: ['alt', 'colspan', 'height', 'href', 'rowspan', 'title', 'width', 'data-reader-image'],
+    ALLOWED_ATTR: ['alt', 'class', 'colspan', 'height', 'href', 'rowspan', 'title', 'width', 'data-reader-image'],
     ALLOW_DATA_ATTR: false,
   });
   parentPort?.postMessage({ title: article.title?.trim() || new URL(url).hostname, byline: article.byline, excerpt: article.excerpt, html: clean, images });
