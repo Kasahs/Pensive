@@ -519,16 +519,39 @@ button.primary {
 .waiting-reply span { height: 7px; width: 7px; border-radius: 50%; background: var(--accent); animation: breathe 1.5s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .3; } }
 .reply-status { font-size: 11px; color: var(--muted); }
-.chat-compose { margin-top: auto; padding: 8px 12px 12px; }
-.context-preview { border: 1px solid var(--border); background: var(--paper); border-radius: 7px; padding: 7px 9px; margin-bottom: 7px; }
-.context-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.context-label { --button-fg: var(--accent-ink); --button-interactive-fg: var(--ink); display: flex; align-items: center; gap: 5px; border-radius: 4px; font-size: 11px; font-weight: 580; }
-.context-preview blockquote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: auto; max-height: 90px; margin: 4px 0; color: var(--ink); font-family: Georgia, serif; font-size: 13px; overflow-wrap: anywhere; }
-.context-preview details { color: var(--muted); font-size: 11px; }
-.context-preview summary { cursor: pointer; }
-.context-preview label { display: flex; gap: 5px; margin: 5px 0; align-items: center; }
-.context-nearby { max-height: 105px; overflow: auto; }
-.context-nearby p { margin-bottom: 4px; }
+.passage-message { width: 91%; min-width: 0; padding: 9px 11px; border: 1px solid var(--glass-edge); border-left: 3px solid var(--accent); border-radius: 12px 12px 4px 12px; background: var(--glass-raised); box-shadow: var(--glass-control-shadow); }
+.passage-message.pending { background: var(--glass-fill); border-style: dashed; border-left-style: solid; }
+.passage-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.passage-location { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 0; color: var(--accent-ink); font-size: 11px; font-weight: 620; overflow-wrap: anywhere; white-space: normal; }
+button.passage-location { --button-fg: var(--accent-ink); text-align: left; }
+.passage-message blockquote { margin: 6px 0; color: var(--ink); font: 14px/1.55 Georgia, serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+.passage-nearby { color: var(--muted); font-size: 11px; }
+.passage-nearby summary { cursor: pointer; }
+.passage-nearby label { display: flex; gap: 5px; margin: 6px 0; align-items: center; }
+.passage-nearby > div { max-height: 110px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.passage-nearby p { margin: 5px 0; }
+.chat-compose { position: relative; z-index: 2; margin-top: auto; padding: 5px 11px 11px; }
+.chat-highlight-control { position: relative; margin: 0 0 6px; }
+.chat-highlight-trigger {
+  --button-fg: var(--accent-ink); --button-bg: var(--glass-fill);
+  --button-hover-bg: var(--accent-soft); --button-active-bg: color-mix(in srgb, var(--accent-soft) 84%, var(--accent));
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; font-size: 11px; font-weight: 600;
+  border: 1px solid var(--glass-edge); border-radius: 9px; box-shadow: var(--glass-control-shadow);
+}
+.chat-highlight-trigger[aria-expanded="true"] { --button-bg: var(--accent-soft); }
+.chat-highlight-trigger[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.chat-highlight-popover {
+  position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 3; padding: 5px;
+  border: 1px solid var(--glass-edge); border-radius: 13px; background: var(--glass-raised);
+  backdrop-filter: blur(24px); box-shadow: var(--glass-shadow);
+}
+.chat-highlight-popover ul { max-height: min(38vh, 280px); overflow-y: auto; scrollbar-width: thin; margin: 0; padding: 2px; list-style: none; }
+.chat-highlight-popover li + li { margin-top: 3px; }
+.chat-highlight-popover button { display: grid; gap: 5px; width: 100%; padding: 8px 9px; border-radius: 8px; text-align: left; }
+.highlight-popover-location { display: flex; align-items: center; gap: 5px; color: var(--accent-ink); font-weight: 620; font-size: 11px; }
+.highlight-popover-location svg:last-child { margin-left: auto; }
+.highlight-popover-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font: 13px/1.48 Georgia, serif; overflow-wrap: anywhere; }
+.chat-highlight-popover > p { padding: 8px; margin: 0; color: var(--muted); font-size: 12px; }
 .prompt-input { border: 1px solid var(--glass-edge); border-radius: 13px; background: var(--glass-raised); box-shadow: var(--glass-control-shadow); padding: 8px; }
 .prompt-input:focus-within { border-color: var(--accent); }
 .prompt-input textarea { display: block; width: 100%; resize: vertical; max-height: 155px; min-height: 45px; padding: 1px 3px; background: transparent; color: var(--ink); border: none; outline: none; font-size: 13px; }

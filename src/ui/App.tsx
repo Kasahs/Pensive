@@ -189,8 +189,8 @@ export default function App() {
         openChatPicker(highlight.id);
       } else if (action !== 'highlight') {
         setDrawer(true);
-        if (action === 'chat') setFocus({ tab: 'chats', highlightId: highlight.id });
-        else setFocus(current => ({ tab: 'highlights', highlightId: highlight.id, threadId: current.threadId, note: true }));
+        if (action === 'chat') setFocus({ tab: 'chats', highlightId: highlight.id, pendingHighlightId: highlight.id });
+        else setFocus(current => ({ ...current, tab: 'highlights', highlightId: highlight.id, note: true }));
       } else report('Highlight saved', false);
       await refreshActive();
     } catch (error) { report(errorText(error)); }
@@ -215,7 +215,7 @@ export default function App() {
       if (activeId.current !== documentId) return;
       setAttachHighlight(undefined);
       setDrawer(true);
-      setFocus({ tab: 'chats', highlightId, threadId });
+      setFocus({ tab: 'chats', highlightId, threadId, pendingHighlightId: highlightId });
     } catch (error) { setAttachProblem(errorText(error)); }
     finally { setAttaching(false); }
   }
@@ -250,10 +250,10 @@ export default function App() {
             library: showLibrary, openFile: () => { void importFile(); }, openArticle: () => setDialog('link'),
             exportLibrary: () => { void backup(); }, relink: () => { void relink(); }, retain: () => { void retain(); },
             settings: () => setDialog('settings'), toggleCompanion: () => setDrawer(value => !value),
-          }} events={{ onSelection: setSelection, onPosition: position => setPosition(active.document.id, position), onMissing: report, onHighlight: id => { setDrawer(true); setFocus(current => ({ tab: 'highlights', highlightId: id, threadId: current.threadId })); }, jump }} />
+          }} events={{ onSelection: setSelection, onPosition: position => setPosition(active.document.id, position), onMissing: report, onHighlight: id => { setDrawer(true); setFocus(current => ({ ...current, tab: 'highlights', highlightId: id, note: false })); }, jump }} />
       </Suspense>
       <div className="drawer-frame" aria-hidden={!drawer} inert={!drawer}><Suspense fallback={null}>
-        <SidePanel key={active.document.id} detail={active} focus={focus} defaultAgent={settings.agent} savingPassage={savingPassage} onFocus={setFocus} onClose={() => setDrawer(false)} onJump={goTo} onRefresh={refreshActive} onAttach={openChatPicker} onSettings={() => setDialog('settings')} />
+        <SidePanel key={active.document.id} detail={active} focus={focus} defaultAgent={settings.agent} visible={drawer} savingPassage={savingPassage} onFocus={setFocus} onClose={() => setDrawer(false)} onJump={goTo} onRefresh={refreshActive} onAttach={openChatPicker} onSettings={() => setDialog('settings')} />
       </Suspense></div>
     </div> : <Library documents={recent} scrollPosition={libraryScroll} onOpen={() => { void importFile(); }} onLink={() => setDialog('link')} onDocument={id => { void openDocument(id); }} onSample={() => { void example(); }} onBackup={() => { void backup(); }} loading={loading} />}
     {dragging && <div className="drop-overlay"><FileText size={30} /><strong>Drop a PDF or EPUB</strong></div>}

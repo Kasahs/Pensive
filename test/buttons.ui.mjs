@@ -116,6 +116,7 @@ test('a highlight opens only its linked chats and can be attached without sendin
     const paragraphs = page.locator('.article-body p');
     const toolbar = page.getByRole('toolbar', { name: 'Selected passage' });
     const panel = page.getByRole('complementary', { name: 'Highlights and AI chats' });
+    const transcript = panel.getByRole('log', { name: 'Conversation' });
     const composer = panel.getByRole('textbox', { name: 'Question for the agent' });
     const picker = panel.getByRole('combobox', { name: 'Conversation' });
     async function select(index, action) {
@@ -137,15 +138,49 @@ test('a highlight opens only its linked chats and can be attached without sendin
     }
 
     await select(0, 'New AI chat');
+    await transcript.getByLabel('Passage for next question').waitFor();
+    assert.match(await transcript.locator('.passage-message blockquote').textContent(), /There is a small pause/);
     await ask('First passage');
     const firstThread = await picker.inputValue();
+    await transcript.getByLabel('Highlighted passage').waitFor();
+    assert.equal(await transcript.locator('.passage-message.pending').count(), 0);
+    assert.match(await transcript.locator('.chat-message.user').first().textContent(), /There is a small pause/);
+    assert.match(await transcript.locator('.chat-message.user').nth(1).textContent(), /First passage/);
+    const firstCount = panel.getByRole('button', { name: '1 highlight', exact: true });
+    for (const theme of ['light', 'dark']) {
+      await changeTheme(page, theme);
+      assertReadable(await appearance(firstCount), `${theme} highlight count`);
+      await firstCount.click();
+      const list = panel.getByRole('region', { name: 'Highlights in this chat' });
+      await list.getByRole('button', { name: /There is a small pause/ }).waitFor();
+      const surface = await list.evaluate(node => {
+        const style = getComputedStyle(node);
+        return { shadow: style.boxShadow, blur: style.backdropFilter, overflow: getComputedStyle(node.querySelector('ul')).overflowY };
+      });
+      assert.notEqual(surface.shadow, 'none');
+      assert.match(surface.blur, /blur/);
+      assert.equal(surface.overflow, 'auto');
+      await page.keyboard.press('Escape');
+      await list.waitFor({ state: 'hidden' });
+    }
+    await composer.fill('Follow-up without a passage');
+    await panel.getByRole('button', { name: 'Send question', exact: true }).click();
+    await transcript.getByText('Follow-up without a passage', { exact: true }).waitFor();
+    assert.equal((await localJson(socket, `/v1/threads/${firstThread}`)).at(-1).context.quote, '');
+    assert.equal(await transcript.locator('.passage-message').count(), 1);
+
     await select(1, 'Add to chat');
     const dialog = page.getByRole('dialog', { name: 'Add to chat' });
     await dialog.getByRole('button', { name: /First passage.*Current chat/ }).click();
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await picker.inputValue(), firstThread);
-    assert.equal((await localJson(socket, `/v1/threads/${firstThread}`)).length, 1);
-    assert.match(await panel.locator('.context-preview blockquote').textContent(), /A margin gives the pause/);
+    assert.equal((await localJson(socket, `/v1/threads/${firstThread}`)).length, 2);
+    assert.match(await transcript.locator('.passage-message.pending blockquote').textContent(), /A margin gives the pause/);
+    await panel.getByRole('button', { name: '2 highlights', exact: true }).click();
+    const attached = panel.getByRole('region', { name: 'Highlights in this chat' });
+    assert.equal(await attached.getByRole('button').count(), 2);
+    await page.keyboard.press('Escape');
+    await attached.waitFor({ state: 'hidden' });
 
     await select(1, 'New AI chat');
     await picker.locator('option:checked', { hasText: 'New conversation' }).waitFor({ state: 'attached' });
@@ -159,6 +194,7 @@ test('a highlight opens only its linked chats and can be attached without sendin
     await linked.getByRole('button', { name: /First passage/ }).click();
     assert.equal(await picker.inputValue(), firstThread);
     await panel.getByText('First passage', { exact: true }).waitFor();
+    assert.equal(await transcript.locator('.passage-message.pending').count(), 0);
 
     await paragraphs.nth(1).scrollIntoViewIfNeeded();
     const point = await paragraphs.nth(1).evaluate(async node => {
