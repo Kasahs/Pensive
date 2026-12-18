@@ -1,0 +1,58 @@
+# Reader
+
+Reader is a local-first macOS app for PDFs, EPUBs, and saved web articles. The reading companion keeps notes and agent conversations beside the selected passage. It supports inline Mermaid, sanitized HTML, and small isolated React components. See the [Reader v1 specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef).
+
+## Run the desktop app
+
+Use Node.js 24 or later on Apple silicon macOS.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+`npm run package:mac` builds `release/Reader-darwin-arm64/Reader.app` for local use. Open a PDF or EPUB with ⌘O or drag a file onto Reader. Open an article link with ⇧⌘O. The library includes a sample article you can open to try highlighting.
+
+The reader and saved history work offline. Reader caches web articles on first open. For web articles, the top-right Reader mode button switches to simplified formatting, and Reload fetches a new copy. Codex and Grok Build run locally and can send your prompt and the previewed passage to their model provider.
+
+## Connect the agents
+
+- Install `@agentclientprotocol/codex-acp` with `npm install -g @agentclientprotocol/codex-acp`. Reader looks for `codex-acp`, which starts the Codex App Server. Open **Settings** to test the connection and sign in when prompted. [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp)
+- Install the Grok Build CLI and run `grok login` on the Mac. Reader connects with `grok agent stdio`. The supported build must advertise Ask mode. [Grok Build ACP](https://docs.grok.com/build/cli/headless-scripting#acp)
+
+Use **Choose executable** in Settings for an agent outside the usual CLI locations.
+
+## Run headless
+
+The desktop and `reader serve` use the same service, profile, and `/v1` API. The service binds to a per-user Unix socket by default. Use a separate `--data-dir` to try it with a fresh profile.
+
+```sh
+npm run serve
+node dist/node/server/cli.js serve --data-dir /absolute/path/to/profile --listen 8842
+node dist/node/server/cli.js pair --data-dir /absolute/path/to/profile
+```
+
+The optional TCP listener binds to `127.0.0.1`. Pair through `POST /v1/pair` with the issued `code` and a device `name`, then use the returned bearer token in the `Authorization` header. Browser clients use the configured private `--origin` and can request a secure cookie with `browser: true`. The recommended phone transport is Tailscale Serve over a restricted tailnet. SSH local forwarding can reach the same loopback port. Both require Reader pairing. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) · [OpenSSH forwarding](https://man.openbsd.org/ssh#L)
+
+The API offers library and document snapshots, byte-range reads, annotation commands, and SSE conversation updates. The desktop owns native file picking and captures web pages in Chromium. The Node service stores the cache and annotations, prepares Reader mode from the saved page, and manages ACP sessions.
+
+## Back up and restore
+
+**Export backup** in the library copies a consistent SQLite snapshot and referenced content into a portable folder. Reader checks the bytes of original books when exporting. Use **Relink** for a moved source or **Keep a library copy** to retain its bytes in Reader.
+
+```sh
+node dist/node/server/cli.js backup /absolute/path/to/Library.reader-backup
+node dist/node/server/cli.js restore /absolute/path/to/Library.reader-backup --data-dir /absolute/path/to/new-profile
+```
+
+Start the desktop with `npm start -- --data-dir /absolute/path/to/new-profile` to open a restored development profile. Agent credentials and remote device enrolments stay on their host. A phone frontend and cloud replication can build on the API and portable records described in the specification.
+
+## Verify
+
+```sh
+npm run check
+npm run build
+npm test
+npm run test:ui
+```

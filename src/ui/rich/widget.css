@@ -1,0 +1,9 @@
+/* Gives isolated widgets the Reader color scheme while keeping their layout self-contained. */
+:root { color-scheme: light; color: #262823; background: #fffdf8; font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
+:root[data-theme="dark"] { color-scheme: dark; color: #eeeae1; background: #232723; }
+body { margin: 0; }
+#widget { padding: 12px; overflow-wrap: anywhere; }
+button, select, input { font: inherit; }
+button { cursor: pointer; border: 1px solid #7e947e69; border-radius: 6px; background: #a5ba9724; color: inherit; padding: 4px 8px; }
+button:hover { background: #a5ba9745; }
+svg, canvas { max-width: 100%; }

@@ -1,0 +1,158 @@
+// Checks rendered Reader button contrast through rest, hover, press, focus, and disabled states.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import electronPath from 'electron';
+import { _electron } from 'playwright';
+
+test('interactive colors stay readable across Reader surfaces in both themes', async t => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const profile = await mkdtemp(join(tmpdir(), 'reader-controls-'));
+  const packaged = process.env.READER_APP;
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  const app = await _electron.launch({
+    executablePath: packaged ? join(packaged, 'Contents', 'MacOS', 'Reader') : electronPath,
+    args: [...(packaged ? [] : [root]), '--data-dir', profile],
+  });
+  try {
+    const page = await app.firstWindow();
+    const library = page.getByRole('region', { name: 'Library', exact: true });
+    await library.getByRole('button', { name: /Open sample/ }).waitFor();
+    for (const theme of ['light', 'dark']) {
+      await changeTheme(page, theme);
+      const primary = library.getByRole('button', { name: 'Open file', exact: true });
+      await checkButton(page, primary, `${theme} primary file action`);
+      await checkButton(page, library.getByRole('button', { name: 'Open link', exact: true }), `${theme} secondary action`);
+      await checkButton(page, library.getByRole('button', { name: /Open sample/ }), `${theme} sample card`);
+
+      await page.keyboard.press('Tab');
+      await primary.focus();
+      const focused = await appearance(primary);
+      assert.ok(focused.focusVisible && focused.outlineWidth >= 2, `${theme} primary action has a visible keyboard focus ring`);
+      assertReadable(focused, `${theme} primary focus`);
+
+      await library.getByRole('button', { name: 'Open link', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Open article link' });
+      const address = dialog.getByLabel('Article URL');
+      await address.clear();
+      const save = dialog.getByRole('button', { name: 'Open article', exact: true });
+      await checkDisabled(page, save, `${theme} disabled article submit`);
+      await address.fill('https://example.com/article');
+      await checkButton(page, save, `${theme} article submit`);
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    }
+
+    await library.getByRole('button', { name: /Open sample/ }).click();
+    const paragraph = page.locator('.article-body p').first();
+    await paragraph.waitFor();
+    assert.equal(await page.getByRole('button', { name: /^(Reader mode|Reload page)$/ }).count(), 0);
+    await paragraph.evaluate(node => {
+      const range = document.createRange();
+      range.setStart(node.firstChild, 0);
+      range.setEnd(node.firstChild, 52);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    const toolbar = page.getByRole('toolbar', { name: 'Selected passage' });
+    for (const theme of ['light', 'dark']) {
+      await changeTheme(page, theme);
+      await checkButton(page, toolbar.getByRole('button', { name: 'Note', exact: true }), `${theme} selection action`);
+      await checkButton(page, toolbar.getByRole('button', { name: 'Ask AI', exact: true }), `${theme} selection primary`);
+    }
+    await toolbar.getByRole('button', { name: 'Note', exact: true }).click();
+    const note = page.getByRole('textbox', { name: 'Note', exact: true });
+    const saveNote = page.getByRole('button', { name: 'Save note', exact: true });
+    for (const theme of ['light', 'dark']) {
+      await changeTheme(page, theme);
+      await checkDisabled(page, saveNote, `${theme} disabled note submit`);
+      await note.fill('A note for the control state test.');
+      await checkButton(page, saveNote, `${theme} note submit`);
+      await note.clear();
+    }
+    await note.fill('A note for the control state test.');
+    await saveNote.click();
+    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    const query = page.getByRole('textbox', { name: 'Question for the agent' });
+    const send = page.getByRole('button', { name: 'Send question', exact: true });
+    const web = page.getByRole('button', { name: 'Web', exact: true });
+    await web.click();
+    for (const theme of ['light', 'dark']) {
+      await changeTheme(page, theme);
+      await checkButton(page, web, `${theme} selected web toggle`);
+      await checkDisabled(page, send, `${theme} disabled send`);
+      await query.fill('Check the composer without sending this question.');
+      await checkButton(page, send, `${theme} send`);
+      await query.clear();
+    }
+  } finally { await app.close(); }
+});
+
+async function changeTheme(page, theme) {
+  await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+}
+
+async function checkButton(page, button, label) {
+  await page.mouse.move(3, 3);
+  const rest = await appearance(button);
+  assertReadable(rest, `${label} at rest`);
+  await button.hover();
+  const hover = await appearance(button);
+  assert.notEqual(hover.background, rest.background, `${label} has hover feedback (hovered: ${hover.hovered})`);
+  assertReadable(hover, `${label} on hover`);
+  await page.mouse.down();
+  try {
+    const pressed = await appearance(button);
+    assert.notEqual(pressed.background, hover.background, `${label} has press feedback`);
+    assertReadable(pressed, `${label} while pressed`);
+  } finally {
+    // Release outside the control to cover pointer-down feedback without triggering its action.
+    await page.mouse.move(3, 3);
+    await page.mouse.up();
+  }
+}
+
+async function checkDisabled(page, button, label) {
+  await page.mouse.move(3, 3);
+  assert.equal(await button.isDisabled(), true, label);
+  const before = await appearance(button);
+  await button.hover();
+  const hover = await appearance(button);
+  assert.equal(hover.background, before.background, `${label} has no hover fill`);
+  assert.equal(hover.cursor, 'default', `${label} has a neutral cursor`);
+  assertReadable(hover, label);
+}
+
+function assertReadable(appearance, label) {
+  assert.ok(appearance.contrast >= 4.5, `${label} contrast ${appearance.contrast.toFixed(2)} (${appearance.foreground} on ${appearance.background})`);
+}
+
+function appearance(button) {
+  return button.evaluate(async element => {
+    // Native pointer events and the next theme paint can arrive on separate frames.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const pixel = canvas.getContext('2d', { willReadFrequently: true });
+    const color = css => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = css;
+      pixel.fillRect(0, 0, 1, 1);
+      return [...pixel.getImageData(0, 0, 1, 1).data].map(value => value / 255);
+    };
+    const overlay = (top, bottom) => bottom.map((value, i) => top[i] * top[3] + value * (1 - top[3]));
+    const luminance = rgb => rgb.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((value, channel, i) => value + channel * [.2126, .7152, .0722][i], 0);
+    const ancestors = [];
+    for (let item = element; item; item = item.parentElement) ancestors.unshift(item);
+    const background = ancestors.reduce((base, item) => overlay(color(getComputedStyle(item).backgroundColor), base), [1, 1, 1]);
+    const style = getComputedStyle(element);
+    const foreground = overlay(color(style.color), background);
+    const [dark, light] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
+    return { contrast: (light + .05) / (dark + .05), foreground: style.color, background: style.backgroundColor, cursor: style.cursor, hovered: element.matches(':hover'), outlineWidth: parseFloat(style.outlineWidth), focusVisible: element.matches(':focus-visible') };
+  });
+}
