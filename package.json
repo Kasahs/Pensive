@@ -17,8 +17,10 @@
     "check": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.ui.json",
     "start": "electron .",
     "serve": "node dist/node/server/cli.js serve",
-    "test": "node --test test/*.test.mjs",
-    "test:ui": "node --test --test-concurrency=1 test/*.ui.mjs",
+    "test": "node --test --test-concurrency=1 --test-timeout=90000 test/*.e2e.mjs",
+    "test:api": "node --test --test-concurrency=1 --test-timeout=90000 test/*.api.e2e.mjs",
+    "test:ui": "node --test --test-concurrency=1 --test-timeout=90000 test/*.ui.e2e.mjs",
+    "docs:diagrams": "node scripts/render-project-diagrams.mjs",
     "package:mac": "npm run build && node scripts/package-mac.mjs"
   },
   "dependencies": {
@@ -40,7 +42,9 @@
     "@types/react-dom": "^19.0.0",
     "electron": "^45.8.1",
     "epubjs": "^0.3.93",
+    "esbuild": "^0.28.2",
     "lucide-react": "^1.94.0",
+    "mermaid": "^11.17.2",
     "pdfjs-dist": "^5.4.0",
     "playwright": "1.66.0",
     "react": "^19.2.0",

@@ -69,7 +69,13 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     response.end(body);
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  t.after(() => { if (server.listening) server.close(); });
+  t.after(async () => {
+    if (!server.listening) return;
+    await new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  });
   t.after(() => rm(temporary, { recursive: true, force: true }));
   const packaged = process.env.READER_APP;
   const options = {

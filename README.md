@@ -1,10 +1,12 @@
 # Reader
 
-Reader is a local-first macOS app for PDFs, EPUBs, and saved web articles. The reading companion keeps notes and agent conversations beside the selected passage. It supports inline Mermaid, sanitized HTML, and small isolated React components. See the [Reader v1 specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef).
+Reader is a local-first macOS app for PDFs, EPUBs, and saved web articles. The reading companion keeps notes and agent conversations beside the selected passage. It supports inline Mermaid, sanitized HTML, and small isolated React components.
+
+Open [PROJECT.html](PROJECT.html) for the living project anatomy, as-built specification, architecture and sequence diagrams, storage and ACP details, build guide, design decisions, and end-to-end evaluation. It works offline as a single HTML file. [AGENTS.md](AGENTS.md) records the repository's implementation and maintenance instructions. The [Reader v1 specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef) is the product-level spec.
 
 ## Run the desktop app
 
-Use Node.js 24 or later on Apple silicon macOS.
+Use Node.js 24.2 or later on Apple silicon macOS.
 
 ```sh
 npm ci
@@ -58,5 +60,8 @@ Start the desktop with `npm start -- --data-dir /absolute/path/to/new-profile` t
 npm run check
 npm run build
 npm test
-npm run test:ui
 ```
+
+All tests exercise actual end-to-end workflows through the built standalone service or Electron application. Run `npm run test:api` or `npm run test:ui` for a smaller suite. Set `READER_APP` to the absolute path of a packaged app to test that build. Rebuild before running tests.
+
+Update `PROJECT.html` alongside behavior or design changes, including the scenario coverage and evaluation record. After editing Mermaid sources in the document, run `npm run docs:diagrams` to regenerate its embedded diagrams.
