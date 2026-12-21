@@ -1,5 +1,95 @@
+# Dependencies and generated builds
 node_modules/
 dist/
 release/
-.DS_Store
+.vite/
+.cache/
+*.tsbuildinfo
+*.app/
+*.dSYM/
+*.dmg
+*.pkg
+*.asar
+
+# Test reports, logs and temporary development output
+coverage/
+test-results/
+playwright-report/
+blob-report/
+test-artifacts/
+playwright/.cache/
 *.log
+*.log.*
+/tmp/
+/.tmp/
+/temp/
+*.part
+
+# Local Reader profiles and portable backups
+/.reader-data/
+/profile/
+/profiles/
+/reader-profile/
+/reader-dev-profile/
+/backups/
+*.reader-backup
+reader.sqlite
+reader.sqlite-*
+reader.sqlite.*
+blobs/
+devices.json
+service.lock
+agent-workspace/
+
+# Electron user-data folders (also protect custom profile paths)
+Cache/
+Code Cache/
+GPUCache/
+Crashpad/
+DawnCache/
+DawnGraphiteCache/
+DawnWebGPUCache/
+IndexedDB/
+Local Storage/
+Session Storage/
+Service Worker/
+Partitions/
+Network/
+Preferences
+Local State
+Cookies
+Cookies-journal
+Login Data
+Login Data-journal
+History
+History-journal
+
+# Original reading material is local. Allow deliberately created test fixtures.
+*.pdf
+*.epub
+!test/fixtures/**/*.pdf
+!test/fixtures/**/*.epub
+
+# Local credentials, provider configuration and signing material
+.env
+.env.*
+!.env.example
+!.env.*.example
+.npmrc
+.npmrc.local
+/.codex/
+/.grok/
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+
+# macOS and per-user editor files
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

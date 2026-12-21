@@ -35,7 +35,7 @@ Reader is pre-launch, local-first macOS software for PDFs, EPUBs and cached web 
 - Reader's SQLite transcript and associated local blobs are currently the authoritative portable history; the native ACP session ID/host is a resume mapping. The proposed single Reader project in Codex and native-authoritative chat history are future work. Verify provider support, history and backup semantics before changing this contract.
 - Reuse the user's local CLI authentication and enforce Reader's current read-only configuration/permission rejection. Do not expose arbitrary file or terminal capabilities over ACP or allow generated content access to the desktop bridge. The service, not the UI, owns streaming, persistence, stop and recovery.
 - Preserve private Unix-socket ownership, loopback-only remote listener, device pairing/revocation and origin checks, local-only filesystem/configuration actions and document-scoped range/asset reads.
-- Never commit real profiles, document contents, tokens, provider credentials, CLI/native conversation stores, temporary test data, generated `dist/` or `release/` outputs. Exercise changes in disposable `--data-dir` profiles. Do not copy an actual profile's credentials into fixtures or documentation.
+- Never commit real profiles, document contents, tokens, provider credentials, CLI/native conversation stores, temporary test data, generated `dist/` or `release/` outputs. Exercise changes in disposable `--data-dir` profiles or the ignored `.reader-data/` directory inside the checkout. Any document fixture committed under `test/fixtures/` must be deliberately created for testing. Do not copy an actual profile's credentials into fixtures or documentation.
 
 ## Build and verify
 

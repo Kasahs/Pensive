@@ -33,6 +33,8 @@ Use **Choose executable** in Settings for an agent outside the usual CLI locatio
 
 The desktop and `reader serve` use the same service, profile, and `/v1` API. The service binds to a per-user Unix socket by default. Use a separate `--data-dir` to try it with a fresh profile.
 
+For a development profile inside the checkout, use `.reader-data/` (ignored by Git). Keep personal books, exported libraries, provider credentials, and generated build outputs out of repository history.
+
 ```sh
 npm run serve
 node dist/node/server/cli.js serve --data-dir /absolute/path/to/profile --listen 8842
