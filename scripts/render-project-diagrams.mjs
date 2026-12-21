@@ -53,12 +53,14 @@ app.whenReady().then(() => {
       sequence: { useMaxWidth: false, wrap: true, actorMargin: 42, diagramMarginX: 12, messageMargin: 30 },
     });
     const result = [];
+    const errors = [];
     for (const diagram of definitions) {
       try {
         const { svg } = await mermaid.render(`reader-diagram-${diagram.id}`, diagram.source);
         result.push({ id: diagram.id, svg });
-      } catch (error) { throw new Error(`${diagram.id}: ${error.message}`); }
+      } catch (error) { errors.push(`${diagram.id}: ${error.message}`); }
     }
+    if (errors.length) throw new Error(errors.join('\n\n'));
     return result;
   }, diagrams);
 

@@ -2,7 +2,7 @@
 
 Reader is a local-first macOS app for PDFs, EPUBs, and saved web articles. The reading companion keeps notes and agent conversations beside the selected passage. It supports inline Mermaid, sanitized HTML, and small isolated React components.
 
-Open [PROJECT.html](PROJECT.html) for the living project anatomy, as-built specification, architecture and sequence diagrams, storage and ACP details, build guide, design decisions, and end-to-end evaluation. It works offline as a single HTML file. [AGENTS.md](AGENTS.md) records the repository's implementation and maintenance instructions. The [Reader v1 specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef) is the product-level spec.
+Open [PROJECT.html](PROJECT.html) for the living project anatomy. It follows reader stories from the UI through storage, rendering and ACP. C4 architecture and dynamic views show the runtime boundaries, while detailed flow diagrams mark database and filesystem I/O, compute work and failure paths. It includes design rationale, end-to-end evaluation, the as-built specification and build guide, and works offline as a single HTML file. [AGENTS.md](AGENTS.md) records the repository's implementation and maintenance instructions. The [Reader v1 specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef) is the product-level spec.
 
 ## Run the desktop app
 
@@ -64,4 +64,4 @@ npm test
 
 All tests exercise actual end-to-end workflows through the built standalone service or Electron application. Run `npm run test:api` or `npm run test:ui` for a smaller suite. Set `READER_APP` to the absolute path of a packaged app to test that build. Rebuild before running tests.
 
-Update `PROJECT.html` alongside behavior or design changes, including the scenario coverage and evaluation record. After editing Mermaid sources in the document, run `npm run docs:diagrams` to regenerate its embedded diagrams.
+Update the relevant user story in `PROJECT.html` alongside behavior or design changes, including the reason for the design, I/O and compute paths, handled cases, end-to-end coverage and evaluation record. After editing Mermaid sources in the document, run `npm run docs:diagrams` to regenerate its embedded diagrams.
