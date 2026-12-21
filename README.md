@@ -14,12 +14,16 @@ npm start
 
 `npm run package:mac` builds `release/Reader-darwin-arm64/Reader.app` for local use. Open a PDF or EPUB with ⌘O or drag a file onto Reader. Open an article link with ⇧⌘O. The library includes a sample article you can open to try highlighting.
 
+Use ⌘P to search your library and ⇧⌘P to open the command palette. In the reader, ⇧⌘F toggles focus mode, ⇧⌘T toggles the header, and ⇧⌘[ or ⇧⌘] toggles the contents or reading companion. Open highlights with ⇧⌘H and chats with ⇧⌘C. Press Backspace or ⌘[ to return to the library and ⌘] to resume the last document.
+
 The reader and saved history work offline. Reader caches web articles on first open. For web articles, the top-right Reader mode button switches to simplified formatting, and Reload fetches a new copy. Codex and Grok Build run locally and can send your prompt and the previewed passage to their model provider.
+
+In **Settings → Animations**, choose **Full motion** to enable Reader's transitions and smooth navigation regardless of macOS Reduce Motion, or choose **System** to follow the Mac's preference.
 
 ## Connect the agents
 
 - Install `@agentclientprotocol/codex-acp` with `npm install -g @agentclientprotocol/codex-acp`. Reader looks for `codex-acp`, which starts the Codex App Server. Open **Settings** to test the connection and sign in when prompted. [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp)
-- Install the Grok Build CLI and run `grok login` on the Mac. Reader connects with `grok agent stdio`. The supported build must advertise Ask mode. [Grok Build ACP](https://docs.grok.com/build/cli/headless-scripting#acp)
+- Install the Grok Build CLI and run `grok login` on the Mac. Reader connects over ACP with Grok's read-only sandbox and denies tool permission requests. If the CLI offers an Ask session mode, Reader selects it. [Grok Build ACP](https://docs.grok.com/build/cli/headless-scripting#acp)
 
 Use **Choose executable** in Settings for an agent outside the usual CLI locations.
 

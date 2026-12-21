@@ -47,6 +47,7 @@ export default function Settings({ settings, onChange, onClose }: { settings: Co
       <header><div><h2>Settings</h2><p>Reader on this Mac</p></div><button className="icon-button" title="Close settings" onClick={onClose}><X size={18} /></button></header>
       {error && <div className="panel-error" role="alert">{error}</div>}
       <div className="setting-line"><span><Monitor size={17} /> Appearance</span><select aria-label="Appearance" autoFocus value={settings.theme} onChange={event => { void save({ ...settings, theme: event.target.value as Config['theme'] }); }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <div className="setting-line"><label htmlFor="motion">Animations</label><select id="motion" value={settings.motion} onChange={event => { void save({ ...settings, motion: event.target.value as Config['motion'] }); }}><option value="system">System</option><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select></div>
       <div className="setting-line"><label htmlFor="default-agent">Default agent</label><select id="default-agent" value={settings.agent} onChange={event => { void save({ ...settings, agent: event.target.value as AgentId }); }}><option value="codex">Codex</option><option value="grok">Grok Build</option></select></div>
       <h3>Local agents</h3>
       {(['codex', 'grok'] as const).map(agent => {

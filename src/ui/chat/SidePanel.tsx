@@ -1,25 +1,33 @@
 // Shows a document’s annotations and threads, and streams the active conversation.
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, Highlighter, MessageCircle, MessageSquarePlus, NotebookPen, PanelRightClose, Plus, Sparkles, WandSparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, Highlighter, MessageCircle, MessageSquarePlus, NotebookPen, PanelRightClose, Pin, PinOff, Plus, Sparkles, WandSparkles, X } from 'lucide-react';
 import { agentNames } from '../../shared/model.js';
 import type { AgentId, DocumentDetail, Highlight, Note, Thread, ThreadEvent, Turn } from '../../shared/model.js';
 import { api, assetPath, errorText } from '../api.js';
 import { useDismissible } from '../dismissal.js';
 import { chatCountLabel } from '../reading/selection.js';
+import { commandKeys } from '../commands.js';
+import type { DrawerFocus } from '../workspace.js';
 import { Conversation, Message, MessageContent, PromptInput, Sources } from './elements.js';
 
 const RichReply = lazy(() => import('../rich/RichReply.js'));
 
-export interface DrawerFocus { tab: 'highlights' | 'chats'; highlightId?: string; threadId?: string; note?: boolean; pendingHighlightId?: string }
+function turnHighlight(turn: Turn, highlights: Highlight[]): string | undefined {
+  if (turn.context.highlightId) return turn.context.highlightId;
+  // Older transcripts only recorded the passage text and location.
+  const matches = highlights.filter(mark => mark.quote === turn.context.quote && mark.location === turn.context.location);
+  return matches.find(mark => (!turn.context.before || turn.context.before === mark.before) && (!turn.context.after || turn.context.after === mark.after))?.id ?? matches[0]?.id;
+}
 
-export default function SidePanel({ detail, focus, defaultAgent, visible, savingPassage, onFocus, onClose, onJump, onRefresh, onAttach, onSettings }: {
-  detail: DocumentDetail; focus: DrawerFocus; defaultAgent: AgentId; visible: boolean; savingPassage: boolean;
-  onFocus(focus: DrawerFocus): void; onClose(): void; onJump(highlight: Highlight): void; onRefresh(): Promise<void>; onAttach(highlightId: string): void; onSettings(): void;
+export default function SidePanel({ detail, focus, defaultAgent, visible, fixed, savingPassage, onFocus, onOpenHighlights, onOpenChats, onToggleFixed, onClose, onJump, onRefresh, onAttach, onSettings }: {
+  detail: DocumentDetail; focus: DrawerFocus; defaultAgent: AgentId; visible: boolean; fixed: boolean; savingPassage: boolean;
+  onFocus(focus: DrawerFocus): void; onOpenHighlights(): void; onOpenChats(): void; onToggleFixed(): void; onClose(): void; onJump(highlight: Highlight): void; onRefresh(): Promise<void>; onAttach(highlightId: string): void; onSettings(): void;
 }) {
   const activeHighlight = detail.highlights.find(mark => mark.id === focus.highlightId);
   const pendingHighlight = detail.highlights.find(mark => mark.id === focus.pendingHighlightId);
   const thread = detail.threads.find(item => item.id === focus.threadId);
-  const chatHighlights = detail.highlights.filter(mark => thread?.highlightIds.includes(mark.id) || mark.id === pendingHighlight?.id);
+  const chatHighlights = (thread?.highlightIds ?? []).flatMap(id => detail.highlights.filter(mark => mark.id === id));
+  if (pendingHighlight && !chatHighlights.some(mark => mark.id === pendingHighlight.id)) chatHighlights.push(pendingHighlight);
   const [agent, setAgent] = useState(defaultAgent);
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState(false);
@@ -29,6 +37,7 @@ export default function SidePanel({ detail, focus, defaultAgent, visible, saving
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState('');
   const [newNote, setNewNote] = useState(false);
+  const [passageJump, setPassageJump] = useState<{ highlightId: string }>();
   const noteBox = useRef<HTMLTextAreaElement>(null);
   const lastFocus = useRef(focus);
   const latestFocus = useRef(focus);
@@ -37,12 +46,24 @@ export default function SidePanel({ detail, focus, defaultAgent, visible, saving
   const threadId = focus.threadId;
   const highlightId = activeHighlight?.id;
   const relatedThreads = highlightId ? detail.threads.filter(item => item.highlightIds.includes(highlightId)) : [];
-  const current = turns.at(-1);
+  const threadTurns = turns.filter(turn => turn.threadId === threadId);
+  const current = threadTurns.at(-1);
   const busy = sending || current?.status === 'streaming';
+  const turnHighlights = new Map(threadTurns.map(turn => [turn.id, turnHighlight(turn, chatHighlights)]));
+  const transcript = threadTurns.map(turn => ({ time: turn.createdAt, content: <TurnView key={turn.id} turn={turn} highlightId={turnHighlights.get(turn.id)} agent={thread?.agent ?? agent} searching={searching && turn.id === current?.id} documentId={detail.document.id} onSettings={onSettings} /> }));
+  for (const mark of chatHighlights) {
+    if (mark.id === pendingHighlight?.id) continue;
+    const firstUse = threadTurns.find(turn => turnHighlights.get(turn.id) === mark.id);
+    const addedAt = thread?.highlightLinks?.find(link => link.highlightId === mark.id)?.addedAt;
+    if (firstUse && (!addedAt || !threadTurns.some(turn => turn.createdAt >= addedAt && turn.createdAt < firstUse.createdAt))) continue;
+    transcript.push({ time: addedAt ?? '9999-12-31', content: <PassageMessage key={mark.id} context={mark} highlightId={mark.id} /> });
+  }
+  transcript.sort((a, b) => a.time.localeCompare(b.time));
 
   useLayoutEffect(() => {
     const previous = lastFocus.current;
     setProblem('');
+    if (previous.threadId !== focus.threadId) setPassageJump(undefined);
     if (previous.threadId !== focus.threadId && (!focus.threadId || createdThread.current !== focus.threadId)) setDraft('');
     if (!focus.threadId && focus.pendingHighlightId && previous.pendingHighlightId !== focus.pendingHighlightId) setDraft('');
     if (previous.pendingHighlightId !== focus.pendingHighlightId) setNearby(true);
@@ -81,8 +102,7 @@ export default function SidePanel({ detail, focus, defaultAgent, visible, saving
     setProblem('');
     setDraft('');
     setNearby(true);
-    const highlightId = focus.highlightId && (!next || next.highlightIds.includes(focus.highlightId)) ? focus.highlightId : next?.highlightId;
-    onFocus({ tab: 'chats', highlightId, threadId: next?.id, pendingHighlightId: next ? undefined : highlightId });
+    onFocus({ tab: 'chats', highlightId: next?.highlightId, threadId: next?.id, pendingHighlightId: next && next.id === threadId ? focus.pendingHighlightId : undefined });
   }
 
   async function send() {
@@ -128,13 +148,15 @@ export default function SidePanel({ detail, focus, defaultAgent, visible, saving
   }
 
   return <aside className="assistant-panel" aria-label="Highlights and AI chats">
-    <div className="panel-heading"><div className="panel-heading-icon"><Sparkles size={17} /></div><div><h2>Reading companion</h2><p title={detail.document.title}>{detail.document.title}</p></div><button className="icon-button" title="Hide reading companion" onClick={onClose}><PanelRightClose size={17} /></button></div>
+    <div className="panel-heading"><div className="panel-heading-icon"><Sparkles size={17} /></div><div><h2>Reading companion</h2><p title={detail.document.title}>{detail.document.title}</p></div>
+      <div className="panel-heading-actions">
+        <button className="icon-button" aria-label="Fixed sidebar" aria-pressed={fixed} title={fixed ? 'Switch to floating sidebar' : 'Switch to fixed sidebar'} onClick={onToggleFixed}>{fixed ? <PinOff size={16} /> : <Pin size={16} />}</button>
+        <button className="icon-button" title="Hide reading companion" onClick={onClose}><PanelRightClose size={17} /></button>
+      </div>
+    </div>
     <nav className="panel-tabs" aria-label="Reading companion tabs">
-      <button className={focus.tab === 'highlights' ? 'selected' : ''} onClick={() => onFocus({ ...focus, tab: 'highlights', note: false })}><Highlighter size={15} /> Highlights <small>{detail.highlights.length}</small></button>
-      <button className={focus.tab === 'chats' ? 'selected' : ''} onClick={() => {
-        const highlightId = thread && !thread.highlightIds.includes(focus.highlightId ?? '') ? thread.highlightId : focus.highlightId;
-        onFocus({ tab: 'chats', highlightId, threadId, pendingHighlightId: focus.pendingHighlightId });
-      }}><MessageCircle size={15} /> Chats <small>{detail.threads.length}</small></button>
+      <button className={focus.tab === 'highlights' ? 'selected' : ''} aria-keyshortcuts={commandKeys('openHighlights')} onClick={onOpenHighlights}><Highlighter size={15} /> Highlights <small>{detail.highlights.length}</small></button>
+      <button className={focus.tab === 'chats' ? 'selected' : ''} aria-keyshortcuts={commandKeys('openChats')} onClick={onOpenChats}><MessageCircle size={15} /> Chats <small>{detail.threads.length}</small></button>
     </nav>
     {focus.tab === 'highlights' ? <div className="annotation-list">
       {detail.highlights.length === 0 && <div className="panel-empty"><Highlighter size={26} /><h3>Keep a passage</h3><p>Select text in the reading pane to highlight it, write a note, or ask an agent.</p></div>}
@@ -158,23 +180,28 @@ export default function SidePanel({ detail, focus, defaultAgent, visible, saving
           </ul>}
         </div>}
       </section>)}
-    </div> : <>
-      <div className="thread-toolbar">
-        {activeHighlight ? <button className="text-button" onClick={() => onFocus({ ...focus, tab: 'highlights' })}><ArrowLeft size={14} /> Highlight</button> : <span><BookOpen size={14} /> This document</span>}
-        <button className="icon-button small" title="New conversation" onClick={() => chooseThread()}><Plus size={16} /></button>
+    </div> : focus.chatList ? <>
+      <div className="thread-toolbar"><span>Conversations</span><button className="text-button accent" onClick={() => chooseThread()}><Plus size={15} /> New chat</button></div>
+      <div className="thread-list" aria-label="Conversations">
+        {[...detail.threads].reverse().map(item => <button className="chat-list-item thread-list-item" key={item.id} aria-current={item.id === threadId || undefined} onClick={() => chooseThread(item)}>
+          <MessageCircle size={16} /><span><strong>{item.title}</strong><small>{agentNames[item.agent]} · {item.highlightIds.length} {item.highlightIds.length === 1 ? 'highlight' : 'highlights'}</small></span><ChevronRight size={14} />
+        </button>)}
+        {!detail.threads.length && <div className="panel-empty"><MessageCircle size={26} /><h3>Start a conversation</h3><p>Ask a question about this document or select a passage.</p></div>}
       </div>
-      {detail.threads.length > 0 && <label className="thread-picker"><span className="sr-only">Conversation</span><select value={threadId ?? ''} onChange={event => chooseThread(detail.threads.find(item => item.id === event.target.value))}>
-        <option value="">New conversation</option>{detail.threads.map(item => <option value={item.id} key={item.id}>{item.title} · {agentNames[item.agent]}</option>)}
-      </select><ChevronDown size={13} /></label>}
-      <Conversation key={threadId ?? 'draft'}>
-        {!turns.length && !pendingHighlight && <div className="panel-empty chat-empty"><WandSparkles size={25} /><h3>Ask as you read</h3><p>Talk through an idea with Codex or Grok Build.</p></div>}
-        {turns.map(turn => <TurnView key={turn.id} turn={turn} agent={thread?.agent ?? agent} searching={searching && turn.id === current?.id} documentId={detail.document.id} onSettings={onSettings} />)}
-        {pendingHighlight && <PassageMessage key={pendingHighlight.id} context={pendingHighlight}
+    </> : <>
+      <div className="thread-toolbar thread-heading">
+        <button className="icon-button small" title="Back to conversations" onClick={() => onFocus({ ...focus, chatList: true })}><ArrowLeft size={16} /></button>
+        <strong title={thread?.title ?? 'New conversation'}>{thread?.title ?? 'New conversation'}</strong>
+      </div>
+      <Conversation key={threadId ?? 'draft'} passageJump={passageJump}>
+        {!transcript.length && !pendingHighlight && <div className="panel-empty chat-empty"><WandSparkles size={25} /><h3>Ask as you read</h3><p>Talk through an idea with Codex or Grok Build.</p></div>}
+        {transcript.map(item => item.content)}
+        {pendingHighlight && <PassageMessage key={pendingHighlight.id} context={pendingHighlight} highlightId={pendingHighlight.id}
           onJump={() => onJump(pendingHighlight)} onRemove={() => onFocus({ ...focus, pendingHighlightId: undefined })}
           nearby={nearby} onNearby={setNearby} />}
       </Conversation>
       <div className="chat-compose">
-        <ChatHighlights key={threadId ?? 'draft'} highlights={chatHighlights} visible={visible} onJump={onJump} />
+        <ChatHighlights key={threadId ?? 'draft'} highlights={chatHighlights} visible={visible} onJump={mark => setPassageJump({ highlightId: mark.id })} />
         {problem && <div className="panel-error" role="alert">{problem}</div>}
         <PromptInput value={draft} onChange={setDraft} onSend={() => { void send(); }} busy={Boolean(busy)} disabled={savingPassage} search={search} onSearch={setSearch} onStop={() => { if (threadId) void api(`/threads/${threadId}/stop`, 'POST').catch(error => setProblem(errorText(error))); }} footer={
           <label className="agent-select"><Sparkles size={14} /><select value={thread?.agent ?? agent} disabled={Boolean(thread)} aria-label="AI agent" onChange={event => setAgent(event.target.value as AgentId)}><option value="codex">Codex</option><option value="grok">Grok Build</option></select></label>
@@ -196,8 +223,8 @@ function ChatHighlights({ highlights, visible, onJump }: { highlights: Highlight
     </button>
     {open && <section className="chat-highlight-popover" id="chat-highlight-list" ref={panel} aria-label="Highlights in this chat">
       {highlights.length ? <ul>
-        {highlights.map(mark => <li key={mark.id}><button onClick={() => { onJump(mark); setOpen(false); trigger.current?.focus({ preventScroll: true }); }}>
-          <span className="highlight-popover-location"><Highlighter size={12} />{mark.location}<ArrowUpRight size={13} /></span>
+        {highlights.map(mark => <li key={mark.id}><button title="Go to passage in conversation" onClick={() => { onJump(mark); setOpen(false); trigger.current?.focus({ preventScroll: true }); }}>
+          <span className="highlight-popover-location"><Highlighter size={12} />{mark.location}<ChevronRight size={13} /></span>
           <span className="highlight-popover-quote">{mark.quote}</span>
         </button></li>)}
       </ul> : <p>No highlights in this chat yet.</p>}
@@ -205,12 +232,12 @@ function ChatHighlights({ highlights, visible, onJump }: { highlights: Highlight
   </div>;
 }
 
-function PassageMessage({ context, onJump, onRemove, nearby, onNearby }: {
-  context: Turn['context']; onJump?: () => void; onRemove?: () => void; nearby?: boolean; onNearby?(value: boolean): void;
+function PassageMessage({ context, highlightId, onJump, onRemove, nearby, onNearby }: {
+  context: Turn['context']; highlightId?: string; onJump?: () => void; onRemove?: () => void; nearby?: boolean; onNearby?(value: boolean): void;
 }) {
   const location = context.location || 'Highlighted passage';
   return <Message role="user">
-    <div className={`passage-message${onRemove ? ' pending' : ''}`} aria-label={onRemove ? 'Passage for next question' : 'Highlighted passage'}>
+    <div className={`passage-message${onRemove ? ' pending' : ''}`} data-highlight-id={highlightId} aria-label={onRemove ? 'Passage for next question' : 'Highlighted passage'}>
       <div className="passage-heading">
         {onJump ? <button className="text-button passage-location" onClick={onJump}><Highlighter size={13} />{location}<ArrowUpRight size={12} /></button> :
           <span className="passage-location"><Highlighter size={13} />{location}</span>}
@@ -249,9 +276,9 @@ function NoteEditor({ note, inputRef, onSaved, onNew, onCancel }: {
     <div className="saved-note"><NotebookPen size={14} /><p>{note?.body}</p><button className="text-button" onClick={() => { setBody(note?.body ?? ''); setEditing(true); }}>Edit</button></div>;
 }
 
-function TurnView({ turn, agent, searching, documentId, onSettings }: { turn: Turn; agent: AgentId; searching: boolean; documentId: string; onSettings(): void }) {
+function TurnView({ turn, highlightId, agent, searching, documentId, onSettings }: { turn: Turn; highlightId?: string; agent: AgentId; searching: boolean; documentId: string; onSettings(): void }) {
   return <>
-    {turn.context.quote && <PassageMessage context={turn.context} />}
+    {turn.context.quote && <PassageMessage context={turn.context} highlightId={highlightId} />}
     <Message role="user"><MessageContent>{turn.question}</MessageContent></Message>
     <Message role="assistant"><div className="reply-attribution"><Sparkles size={13} />{agentNames[agent]}</div><MessageContent>
       {turn.reply ? <Suspense fallback={<div className="plain-reply">{turn.reply}</div>}><RichReply text={turn.reply} streaming={turn.status === 'streaming'} /></Suspense> : turn.status === 'streaming' && <div className="waiting-reply" role="status"><span />{searching ? 'Searching the web…' : 'Waiting for the agent…'}</div>}

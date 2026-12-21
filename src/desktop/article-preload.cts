@@ -15,6 +15,8 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
   let updateTimer: number | undefined;
   let pendingJump: number | undefined;
   let configured = false;
+  let headerInset = 0;
+  let shortcuts = new Set<string>();
 
   function send(name: string, value?: unknown) {
     ipcRenderer.sendToHost(`article:${name}`, value);
@@ -134,8 +136,8 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
     }, 140);
   }
 
-  function scrollBehavior(): ScrollBehavior {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+  function scrollBehavior(requested: unknown): ScrollBehavior {
+    return requested === 'smooth' ? 'smooth' : 'instant';
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -155,7 +157,20 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
     send('highlight-hover', id ? { id, x, y } : null);
   }, true);
   document.addEventListener('pointerup', event => { if (event.isTrusted && event.button === 0) requestAnimationFrame(select); }, true);
-  document.addEventListener('keydown', event => { if (event.isTrusted && event.key === 'Escape' && !event.repeat) send('escape'); }, true);
+  window.addEventListener('keydown', event => {
+    if (!event.isTrusted || event.defaultPrevented || event.isComposing) return;
+    if (event.key === 'Escape' && !event.repeat) { send('escape'); return; }
+    const target = event.composedPath()[0] as HTMLElement | undefined;
+    if (!event.metaKey && !event.ctrlKey && !event.altKey &&
+      (target?.isContentEditable || target?.closest?.('input, textarea, select, [role="textbox"], dialog'))) return;
+    // The sandboxed preload receives the current bindings and forwards only matching key chords.
+    const key = event.key === '{' ? '[' : event.key === '}' ? ']' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+    const chord = [event.metaKey && 'Meta', event.ctrlKey && 'Control', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
+    if (!shortcuts.has(chord)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) send('shortcut', chord);
+  }, true);
   document.addEventListener('keyup', event => { if (event.isTrusted && (event.shiftKey || event.key === 'Shift')) select(); });
   let scrollTimer: number | undefined;
   document.addEventListener('scroll', () => {
@@ -175,21 +190,36 @@ if (process.isMainFrame && ['https:', 'http:'].includes(location.protocol)) {
   document.addEventListener('click', follow);
   document.addEventListener('auxclick', follow);
 
-  ipcRenderer.on('article:setup', (_event, offset: number) => {
+  ipcRenderer.on('article:setup', (_event, offset: number, inset: number, bindings: string[]) => {
+    shortcuts = new Set(bindings);
+    if (Number.isFinite(inset) && inset > 0) {
+      headerInset = inset;
+      const root = document.documentElement;
+      const original = getComputedStyle(root);
+      const padding = parseFloat(original.paddingTop) || 0;
+      const scrollPadding = parseFloat(original.scrollPaddingTop) || 0;
+      const applyInset = () => {
+        const clearance = headerInset / webFrame.getZoomFactor();
+        root.style.setProperty('padding-top', `${padding + clearance}px`, 'important');
+        root.style.setProperty('scroll-padding-top', `${Math.max(scrollPadding, clearance)}px`, 'important');
+      };
+      applyInset();
+      window.addEventListener('resize', applyInset);
+    }
     configured = true;
     if (offset > 0) window.scrollTo({ top: offset, behavior: 'instant' });
     updatePage();
   });
   ipcRenderer.on('article:highlights', (_event, saved: ArticleHighlight[]) => { highlights = saved; paint(); });
   ipcRenderer.on('article:clear-selection', () => window.getSelection()?.removeAllRanges());
-  ipcRenderer.on('article:turn', (_event, step: number) => window.scrollBy({ top: step * window.innerHeight * .86, behavior: scrollBehavior() }));
-  ipcRenderer.on('article:heading', (_event, index: number) => headings[index]?.scrollIntoView({ block: 'start', behavior: scrollBehavior() }));
-  ipcRenderer.on('article:jump', (_event, highlight: ArticleHighlight) => {
+  ipcRenderer.on('article:turn', (_event, step: number, behavior: unknown) => window.scrollBy({ top: step * (window.innerHeight - headerInset / webFrame.getZoomFactor()) * .86, behavior: scrollBehavior(behavior) }));
+  ipcRenderer.on('article:heading', (_event, index: number, behavior: unknown) => headings[index]?.scrollIntoView({ block: 'start', behavior: scrollBehavior(behavior) }));
+  ipcRenderer.on('article:jump', (_event, highlight: ArticleHighlight, behavior: unknown) => {
     clearTimeout(pendingJump);
     function place() {
       const range = findRange(highlight);
       if (!range) return false;
-      window.scrollBy({ top: range.getBoundingClientRect().top - window.innerHeight * .22, behavior: scrollBehavior() });
+      window.scrollBy({ top: range.getBoundingClientRect().top - window.innerHeight * .22, behavior: scrollBehavior(behavior) });
       return true;
     }
     if (!place()) pendingJump = window.setTimeout(() => { if (!place()) send('missing'); }, 700);

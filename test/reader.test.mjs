@@ -41,7 +41,9 @@ test('the local library survives source moves and restores from verified bytes',
   await assert.rejects(post('/backup', { destination: archive }), /Relink/);
   await post(`/documents/${document.id}/relink`, { path: moved });
   const settings = await localJson(service.socket, '/v1/settings');
-  await localJson(service.socket, '/v1/settings', 'PATCH', { ...settings, theme: 'dark' });
+  assert.equal(settings.motion, 'system');
+  await localJson(service.socket, '/v1/settings', 'PATCH', { ...settings, theme: 'dark', motion: 'full' });
+  await localJson(service.socket, '/v1/settings', 'PATCH', { agent: settings.agent, theme: 'dark', executables: settings.executables });
   await post('/backup', { destination: archive });
   const manifest = JSON.parse(await readFile(join(archive, 'manifest.json'), 'utf8'));
   assert.equal(manifest.files.length, 1);
@@ -56,7 +58,9 @@ test('the local library survives source moves and restores from verified bytes',
     assert.deepEqual(new Set(item.threads[0].highlightIds), new Set([highlight.id, second.id]));
     assert.equal(item.document.retained, true);
     assert.deepEqual(item.document.position, { page: 7, layout: 'spread' });
-    assert.equal((await localJson(restored.socket, '/v1/settings')).theme, 'dark');
+    const restoredSettings = await localJson(restored.socket, '/v1/settings');
+    assert.equal(restoredSettings.theme, 'dark');
+    assert.equal(restoredSettings.motion, 'full');
     const range = await localRequest(restored.socket, `/v1/documents/${document.id}/file`, 'GET', undefined, { Range: 'bytes=0-7' });
     assert.equal(range.statusCode, 206);
     const chunks = [];
@@ -115,7 +119,7 @@ test('an older Reader copy is regenerated from its cached article after a format
   const database = new DatabaseSync(join(root, 'reader.sqlite'));
   try {
     database.prepare('UPDATE documents SET digest=?,pinned=1,size=? WHERE id=?').run(oldDigest, old.length, article.id);
-    database.exec('ALTER TABLE documents DROP COLUMN reader_format; PRAGMA user_version=3;');
+    database.exec('ALTER TABLE documents DROP COLUMN reader_format; ALTER TABLE thread_highlights DROP COLUMN added_at; PRAGMA user_version=3;');
   } finally { database.close(); }
 
   const service = await startService(root);
@@ -226,6 +230,7 @@ test('ACP streams saved rich output and preserves an interrupted reply', async t
   assert.equal(finished.status, 'completed', finished.error);
   assert.match(finished.reply, /```jsx/);
   assert.equal(finished.context.quote, 'There is a small');
+  assert.equal(finished.context.highlightId, highlight.id);
   assert.equal(finished.context.after, '');
   assert.equal(finished.sources[0].url, 'https://www.rfc-editor.org/rfc/rfc9110.html');
   await localJson(service.socket, `${turnPath}/turns`, 'POST', { question: 'Wait for cancellation', highlightId: null });
@@ -235,4 +240,45 @@ test('ACP streams saved rich output and preserves an interrupted reply', async t
   assert.equal(stopped.status, 'stopped');
   assert.equal(stopped.context.quote, '');
   assert.match(stopped.reply, /A highlight keeps/);
+});
+
+test('Grok ACP connects, denies permission requests and resumes a chat without a session mode option', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'reader-grok-turn-'));
+  let service = await startService(root);
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  const fixture = fileURLToPath(new URL('./fixtures/agent.mjs', import.meta.url));
+  await localJson(service.socket, '/v1/settings', 'PATCH', { agent: 'grok', theme: 'light', executables: { grok: fixture } });
+  const status = await localJson(service.socket, '/v1/agents/grok/test', 'POST');
+  assert.equal(status.connected, true);
+
+  const document = await localJson(service.socket, '/v1/documents/sample', 'POST');
+  const thread = await localJson(service.socket, `/v1/documents/${document.id}/threads`, 'POST', { agent: 'grok' });
+  const path = `/v1/threads/${thread.id}`;
+  async function send(question) {
+    await localJson(service.socket, `${path}/turns`, 'POST', { question, highlightId: null });
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const turn = (await localJson(service.socket, path)).at(-1);
+      if (turn.status !== 'streaming') {
+        assert.equal(turn.status, 'completed', turn.error);
+        assert.equal(turn.model, 'grok-4.7');
+        assert.match(turn.reply, /A highlight keeps/);
+        return;
+      }
+      await setTimeout(40);
+    }
+    assert.fail('The Grok reply did not complete.');
+  }
+  function sessionId() {
+    const database = new DatabaseSync(join(root, 'reader.sqlite'), { readOnly: true });
+    try { return database.prepare('SELECT session_id FROM threads WHERE id=?').get(thread.id).session_id; }
+    finally { database.close(); }
+  }
+
+  await send('Explain this example');
+  const savedId = sessionId();
+  assert.ok(savedId);
+  await service.close();
+  service = await startService(root);
+  await send('Continue the explanation');
+  assert.equal(sessionId(), savedId);
 });

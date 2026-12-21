@@ -1,5 +1,6 @@
 // Maps native browser selections to stable, format-specific passages and preview text.
 import type { Highlight, Passage, Position } from '../../shared/model.js';
+import type { CommandHandler } from '../commands.js';
 
 export interface SelectionBox { passage: Passage; x: number; y: number }
 export interface Jump { highlight: Highlight; request: number }
@@ -10,6 +11,7 @@ export interface ReadingEvents {
   onPosition(position: Position): void;
   onMissing(message: string): void;
   onHighlight(id: string): void;
+  onCommand: CommandHandler;
   onHighlightHover?(hover: HighlightHover | null): void;
   jump: Jump | null;
 }

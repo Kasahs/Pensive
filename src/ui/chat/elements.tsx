@@ -1,16 +1,29 @@
 // Adapts the Vercel AI Elements Chat, Message, Prompt Input, and Sources patterns for Reader.
 // The shadcn/ui patterns are editable React source: https://ui.shadcn.com/docs/ai-elements
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useLayoutEffect } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
 import { ArrowDown, ArrowUp, ArrowUpRight, Globe2, Square } from 'lucide-react';
 import type { Source } from '../../shared/model.js';
 import { openLink } from '../api.js';
+import { readingScrollBehavior } from '../reading/motion.js';
 
-export function Conversation({ children }: { children: ReactNode }) {
+export function Conversation({ children, passageJump }: { children: ReactNode; passageJump?: { highlightId: string } }) {
   return <StickToBottom className="chat-transcript" initial="instant" resize="smooth" role="log" aria-label="Conversation">
-    <StickToBottom.Content className="chat-transcript-content">{children}</StickToBottom.Content><ScrollToLatest />
+    <StickToBottom.Content className="chat-transcript-content">{children}</StickToBottom.Content><PassageJump request={passageJump} /><ScrollToLatest />
   </StickToBottom>;
+}
+
+function PassageJump({ request }: { request?: { highlightId: string } }) {
+  const { scrollRef, stopScroll } = useStickToBottomContext();
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current;
+    const passage = request && viewport?.querySelector(`[data-highlight-id="${CSS.escape(request.highlightId)}"]`);
+    if (!viewport || !passage) return;
+    stopScroll();
+    viewport.scrollTo({ top: viewport.scrollTop + passage.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12, behavior: readingScrollBehavior() });
+  }, [request, scrollRef, stopScroll]);
+  return null;
 }
 
 function ScrollToLatest() {

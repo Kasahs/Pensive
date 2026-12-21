@@ -207,9 +207,7 @@ export function touch(storage: Storage, row: DocumentRow): DocumentRecord {
 }
 
 export function savePosition(storage: Storage, id: string, position: Position): void {
-  // A write from an older client replaces the CFI and clears its parser version together.
-  const patch = position.cfi === undefined ? position : { ...position, cfiVersion: position.cfiVersion ?? null };
-  storage.db.prepare('UPDATE documents SET position=json_patch(position, ?) WHERE id=?').run(JSON.stringify(patch), id);
+  storage.db.prepare('UPDATE documents SET position=json_patch(position, ?) WHERE id=?').run(JSON.stringify(position), id);
 }
 
 export function addHighlight(storage: Storage, id: string, passage: Passage): string {
@@ -260,5 +258,5 @@ export function linkHighlight(storage: Storage, threadId: string, highlightId: s
   const linked = storage.db.prepare(`SELECT h.id FROM highlights h JOIN threads t ON t.document_id=h.document_id
     WHERE t.id=? AND h.id=?`).get(threadId, highlightId);
   if (!linked) fail(404, 'The highlight is unavailable in this conversation’s document.');
-  storage.db.prepare('INSERT INTO thread_highlights(thread_id,highlight_id) VALUES(?,?) ON CONFLICT DO NOTHING').run(threadId, highlightId);
+  storage.db.prepare('INSERT INTO thread_highlights(thread_id,highlight_id,added_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').run(threadId, highlightId, new Date().toISOString());
 }

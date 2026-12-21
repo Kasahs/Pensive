@@ -2,18 +2,49 @@
 // Supplies deterministic ACP updates for Reader’s transport and reply rendering checks.
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
 
-const mode = process.argv.includes('agent') ? 'ask' : 'read-only';
+const grok = process.argv.includes('agent');
+if (grok) {
+  assert.equal(process.argv[process.argv.indexOf('--sandbox') + 1], 'read-only');
+  assert.equal(process.argv[process.argv.indexOf('--permission-mode') + 1], 'default');
+  assert.ok(process.argv.includes('--no-leader'));
+}
+const sessionOptions = grok ? {
+  configOptions: [
+    { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'grok-4.7', options: [{ value: 'grok-4.7', name: 'Grok 4.7' }] },
+    { id: 'reasoning_effort', name: 'Reasoning Effort', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'high', name: 'High' }] },
+  ],
+} : { modes: { currentModeId: 'read-only', availableModes: [{ id: 'read-only', name: 'Read-only' }] } };
 const titled = new Set();
 let active;
+let permissionPrompt;
 const send = value => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...value })}\n`);
 const reply = (id, result) => send({ id, result });
 const update = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: value } });
 
 for await (const line of createInterface({ input: process.stdin })) {
-  const { id, method, params } = JSON.parse(line);
+  let { id, method, params, result } = JSON.parse(line);
+  if (grok && method === 'session/prompt') {
+    permissionPrompt = { id, method, params };
+    send({ id: 'grok-permission', method: 'session/request_permission', params: {
+      sessionId: params.sessionId,
+      toolCall: { toolCallId: 'write-test', title: 'Write a file', kind: 'edit', status: 'pending' },
+      options: [
+        { optionId: 'allow', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Reject once', kind: 'reject_once' },
+      ],
+    } });
+    continue;
+  }
+  if (id === 'grok-permission') {
+    assert.deepEqual(result?.outcome, { outcome: 'selected', optionId: 'deny' });
+    ({ id, method, params } = permissionPrompt);
+    permissionPrompt = undefined;
+  }
   if (method === 'initialize') reply(id, { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: {} }, agentInfo: { name: 'reader-test', version: '1.0.0' }, authMethods: [] });
-  else if (method === 'session/new' || method === 'session/load') reply(id, { sessionId: params.sessionId ?? randomUUID(), modes: { currentModeId: mode, availableModes: [{ id: mode, name: mode }] } });
+  else if (method === 'session/new') reply(id, { sessionId: randomUUID(), ...sessionOptions });
+  else if (method === 'session/load') reply(id, sessionOptions);
   else if (method === 'session/prompt') {
     const text = params.prompt[0]?.text ?? '';
     const waiting = text.includes('Wait for cancellation');

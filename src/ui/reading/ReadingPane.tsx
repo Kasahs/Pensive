@@ -1,9 +1,10 @@
 // Hosts the reader, its discreet controls, the contents drawer, and passage actions.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, Ellipsis, FileText, FileWarning, FolderOpen, Highlighter, Link2, ListTree, MessageCircle, MessageSquarePlus, Minus, NotebookPen, PanelRight, Plus, Rows3, Settings2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, Command, Ellipsis, FileText, FileWarning, FolderOpen, Highlighter, Link2, ListTree, Maximize2, MessageCircle, MessageSquarePlus, Minus, NotebookPen, PanelRight, PanelTop, Plus, Rows3, Search, Settings2, X } from 'lucide-react';
 import type { DocumentDetail, DocumentRecord, ReadingLayout } from '../../shared/model.js';
 import { openLink } from '../api.js';
+import { commandKeys } from '../commands.js';
 import { useDismissible } from '../dismissal.js';
 import { pageTurn } from './navigation.js';
 import type { PageTurn, ReadingControls, ReadingNavigation } from './navigation.js';
@@ -26,6 +27,12 @@ export interface ReaderActions {
   retain(): void;
   settings(): void;
   toggleCompanion(): void;
+  toggleContents(): void;
+  closeContents(): void;
+  toggleFocusMode(): void;
+  toggleHeader(): void;
+  searchDocuments(): void;
+  commandPalette(): void;
 }
 
 const layouts = [
@@ -34,10 +41,14 @@ const layouts = [
   { value: 'scroll', label: 'Free scrolling', Icon: Rows3 },
 ] as const;
 
-export default function ReadingPane({ detail, events, selection, onAction, onDocumentUpdate, actions, companionOpen, modalOpen }: {
+function isWorkspaceControl(target: Node | null): boolean {
+  return Boolean((target as Element | null)?.closest?.('.reading-titlebar, .reader-navigator, .drawer-frame'));
+}
+
+export default function ReadingPane({ detail, events, selection, onAction, onDocumentUpdate, actions, companionOpen, contentsOpen, headerVisible, focusMode, modalOpen }: {
   detail: DocumentDetail; events: ReadingEvents; selection: SelectionBox | null;
   onAction(action: PassageAction): void; onDocumentUpdate(document: DocumentRecord): void;
-  actions: ReaderActions; companionOpen: boolean; modalOpen: boolean;
+  actions: ReaderActions; companionOpen: boolean; contentsOpen: boolean; headerVisible: boolean; focusMode: boolean; modalOpen: boolean;
 }) {
   const { document, highlights } = detail;
   const webArticle = document.kind === 'article' && Boolean(document.url);
@@ -45,10 +56,7 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const [preferredLayout, setPreferredLayout] = useState<ReadingLayout>(document.position.layout ?? (document.kind === 'epub' ? 'single' : 'scroll'));
   const [scale, setScale] = useState(1);
   const [navigation, setNavigation] = useState<ReadingNavigation>();
-  const [contentsOpen, setContentsOpen] = useState(false);
   const [menu, setMenu] = useState<'appearance' | 'actions'>();
-  const [titleHovered, setTitleHovered] = useState(false);
-  const [titleFocused, setTitleFocused] = useState(false);
   const [fitsSpread, setFitsSpread] = useState(true);
   const [hover, setHover] = useState<HighlightHover | null>(null);
   const [articleToolbar, setArticleToolbar] = useState<HTMLDivElement | null>(null);
@@ -66,11 +74,11 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const actionsPanel = useRef<HTMLDivElement>(null);
   const selectionPanel = useRef<HTMLDivElement>(null);
   const layout = document.kind === 'article' ? 'scroll' : preferredLayout === 'spread' && !fitsSpread ? 'single' : preferredLayout;
-  const blocked = modalOpen || Boolean(menu);
+  const blocked = modalOpen || (headerVisible && Boolean(menu));
 
-  useDismissible(contentsOpen, contentsPanel, () => setContentsOpen(false), contentsButton);
-  useDismissible(menu === 'appearance', appearancePanel, () => setMenu(undefined), appearanceButton);
-  useDismissible(menu === 'actions', actionsPanel, () => setMenu(undefined), actionsButton);
+  useDismissible(contentsOpen, contentsPanel, actions.closeContents, contentsButton, isWorkspaceControl);
+  useDismissible(headerVisible && menu === 'appearance', appearancePanel, () => setMenu(undefined), appearanceButton);
+  useDismissible(headerVisible && menu === 'actions', actionsPanel, () => setMenu(undefined), actionsButton);
   useDismissible(Boolean(selection), selectionPanel, () => {
     window.getSelection()?.removeAllRanges();
     controls.current?.clearSelection?.();
@@ -88,10 +96,9 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    void window.desktop.setWindowButtons(titleHovered || titleFocused || Boolean(menu)).catch(() => undefined);
-  }, [titleHovered, titleFocused, menu]);
-  useEffect(() => () => { void window.desktop.setWindowButtons(true).catch(() => undefined); }, []);
+  useLayoutEffect(() => {
+    if (!headerVisible || modalOpen) setMenu(undefined);
+  }, [headerVisible, modalOpen]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -120,18 +127,27 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const scaleStep = pdf ? .15 : .1;
   const outline = navigation?.contents ?? [];
   const pageCount = navigation?.pages?.count ?? 0;
+  const currentEntry = navigation?.current;
+  const currentPage = navigation?.pages?.current;
+  useLayoutEffect(() => {
+    if (!contentsOpen) return;
+    contentsOpened.current = true;
+    const list = contentsPanel.current?.querySelector('nav');
+    const current = list?.querySelector('[aria-current="location"]');
+    if (current) current.scrollIntoView({ block: 'center', behavior: 'instant' });
+    else if (list) list.scrollTop = 0;
+  }, [contentsOpen, currentEntry, currentPage, outline.length, pageCount]);
+
   const hoveredHighlight = !selection && !blocked && hover ? highlights.find(mark => mark.id === hover.id) : undefined;
   const viewProps = { document, highlights, events: { ...events, onHighlightHover }, layout, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
   const selectionInset = Math.min(186, window.innerWidth / 2);
   return <section className="reading-pane" aria-label="Reading pane" ref={pane} data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}
     onPointerLeave={() => setHover(null)} onScrollCapture={() => setHover(null)}>
-    <header className="reading-titlebar" data-menu-open={Boolean(menu)}
-      onPointerEnter={() => setTitleHovered(true)} onPointerLeave={() => setTitleHovered(false)}
-      onFocus={event => setTitleFocused(event.target.matches(':focus-visible'))} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setTitleFocused(false); }}>
+    <header className="reading-titlebar" aria-hidden={!headerVisible} inert={!headerVisible}>
       <div className="reader-control-group reader-control-start" role="group" aria-label="Reader navigation">
-        <button className="icon-button" aria-label="Back to library" title="Back to library" onClick={actions.library}><ArrowLeft size={17} /></button>
-        <button ref={contentsButton} className="icon-button" aria-expanded={contentsOpen} aria-controls="reader-contents" aria-label="Contents" title="Contents"
-          onClick={() => { contentsOpened.current = true; setContentsOpen(value => !value); setMenu(undefined); }}><ListTree size={17} /></button>
+        <button className="icon-button" aria-label="Back to library" title="Back to library" aria-keyshortcuts={commandKeys('backToLibrary')} onClick={actions.library}><ArrowLeft size={17} /></button>
+        <button ref={contentsButton} className="icon-button" aria-expanded={contentsOpen} aria-controls="reader-contents" aria-label="Contents" title="Contents" aria-keyshortcuts={commandKeys('toggleLeftSidebar')}
+          onClick={() => { actions.toggleContents(); setMenu(undefined); }}><ListTree size={17} /></button>
       </div>
       <div className="reader-title" title={document.title}>{document.title}</div>
       <div className="reader-window-grip" aria-hidden="true" />
@@ -140,7 +156,7 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
         <button ref={appearanceButton} className="icon-button" aria-label="Reading options" title="Reading options" aria-expanded={menu === 'appearance'}
           onClick={() => setMenu(value => value === 'appearance' ? undefined : 'appearance')}><span className="reader-type-icon" aria-hidden="true">Aa</span></button>
         <button className="icon-button" aria-label={companionOpen ? 'Hide reading companion' : 'Show reading companion'} title={companionOpen ? 'Hide reading companion' : 'Show reading companion'}
-          aria-pressed={companionOpen} onClick={() => { setMenu(undefined); actions.toggleCompanion(); }}><PanelRight size={16} /></button>
+          aria-pressed={companionOpen} aria-keyshortcuts={commandKeys('toggleRightSidebar')} onClick={() => { setMenu(undefined); actions.toggleCompanion(); }}><PanelRight size={16} /></button>
         <button ref={actionsButton} className="icon-button" aria-label="Document actions" title="Document actions" aria-expanded={menu === 'actions'}
           onClick={() => setMenu(value => value === 'actions' ? undefined : 'actions')}><Ellipsis size={17} /></button>
       </div>
@@ -166,6 +182,10 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
         </fieldset>}
       </div>
       <div className="reader-popover reader-action-list" ref={actionsPanel} role="group" aria-label="Document actions" aria-hidden={menu !== 'actions'} inert={menu !== 'actions'} onClick={() => setMenu(undefined)}>
+        <button onClick={actions.commandPalette} aria-keyshortcuts={commandKeys('commandPalette')}><Command size={15} /> Command palette</button>
+        <button onClick={actions.searchDocuments} aria-keyshortcuts={commandKeys('searchDocuments')}><Search size={15} /> Search documents</button>
+        <button onClick={actions.toggleFocusMode} aria-pressed={focusMode} aria-keyshortcuts={commandKeys('focusMode')}><Maximize2 size={15} /> Toggle focus mode</button>
+        <button onClick={actions.toggleHeader} aria-keyshortcuts={commandKeys('toggleHeader')}><PanelTop size={15} /> Hide header</button>
         <button onClick={actions.openFile}><FolderOpen size={15} /> Open file</button>
         <button onClick={actions.openArticle}><Link2 size={15} /> Open link</button>
         {document.url && <button onClick={() => openLink(document.url!)}><ArrowUpRight size={15} /> View original</button>}
@@ -180,15 +200,15 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
         {webArticle ? <WebArticle {...viewProps} toolbar={articleToolbar} onDocumentUpdate={onDocumentUpdate} /> : <Surface {...viewProps} />}
       </Suspense>}
     <aside id="reader-contents" className="reader-contents" ref={contentsPanel} aria-label="Contents" aria-hidden={!contentsOpen} inert={!contentsOpen}>
-      <header><h2>Contents</h2><button className="icon-button" title="Close contents" aria-label="Close contents" onClick={() => { setContentsOpen(false); contentsButton.current?.focus(); }}><X size={17} /></button></header>
-      {contentsOpened.current && <nav aria-label="Document contents">
+      <header><h2>Contents</h2><button className="icon-button" title="Close contents" aria-label="Close contents" onClick={() => { actions.closeContents(); if (headerVisible) contentsButton.current?.focus(); }}><X size={17} /></button></header>
+      {(contentsOpen || contentsOpened.current) && <nav aria-label="Document contents">
         {outline.length ? outline.map(entry => <button key={entry.id} aria-current={navigation?.current === entry.id ? 'location' : undefined}
           style={{ paddingInlineStart: 12 + Math.min(entry.depth, 5) * 14 }}
-          onClick={() => { setContentsOpen(false); controls.current?.goTo(entry.id); }}>{entry.title}</button>) :
+          onClick={() => { actions.closeContents(); controls.current?.goTo(entry.id); }}>{entry.title}</button>) :
           pageCount ? Array.from({ length: pageCount }, (_, index) => {
             const number = index + 1;
             return <button key={number} aria-current={navigation?.pages?.current === number ? 'location' : undefined}
-              onClick={() => { setContentsOpen(false); controls.current?.openPage?.(number); }}>Page {number}</button>;
+              onClick={() => { actions.closeContents(); controls.current?.openPage?.(number); }}>Page {number}</button>;
           }) : <p className="contents-empty">{navigation ? 'No headings in this document.' : 'Contents will appear when the document loads.'}</p>}
       </nav>}
     </aside>

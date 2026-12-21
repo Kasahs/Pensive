@@ -8,7 +8,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('desktop', {
   filePath: (file: File): string => webUtils.getPathForFile(file),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('reader:external', url),
   widgetIsolated: (token: string): Promise<boolean> => ipcRenderer.invoke('reader:widget-isolated', token),
-  setWindowButtons: (visible: boolean): Promise<void> => ipcRenderer.invoke('reader:window-buttons', visible),
+  setWindowButtonsVisible: (visible: boolean): Promise<void> => ipcRenderer.invoke('reader:window-buttons', visible),
   startArticle: (guestId: number, id: string) => ipcRenderer.invoke('reader:article-start', guestId, id),
   cacheArticle: (id: string, reload: boolean, width: number, height: number) => ipcRenderer.invoke('reader:article-cache', id, reload, width, height),
   prepareArticle: (id: string, width: number, height: number) => ipcRenderer.invoke('reader:article-prepare', id, width, height),

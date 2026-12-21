@@ -1,17 +1,20 @@
 // Connects the library, document workspace, and companion drawer to the local service.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { BookMarked, Check, FileText, FolderOpen, LibraryBig, Link2, MessageCircle, Settings2, X } from 'lucide-react';
+import { BookMarked, Check, Command, FileText, FolderOpen, LibraryBig, Link2, MessageCircle, Search, Settings2, X } from 'lucide-react';
 import { agentNames } from '../shared/model.js';
 import type { DocumentDetail, DocumentRecord, Highlight, Position, Settings as Config } from '../shared/model.js';
 import { api, detail, errorText, library } from './api.js';
+import { commandDefinitions, commandKeys, useCommandShortcuts } from './commands.js';
+import type { CommandId } from './commands.js';
+import { CommandPalette, DocumentSearch } from './CommandPalette.js';
 import { listenForDismissal } from './dismissal.js';
 import Library from './Library.js';
 import Modal from './Modal.js';
-import type { DrawerFocus } from './chat/SidePanel.js';
 import type { Jump, SelectionBox } from './reading/selection.js';
 import type { PassageAction } from './reading/ReadingPane.js';
-import { readingScrollBehavior } from './reading/motion.js';
+import { readingScrollBehavior, watchMotionPreference } from './reading/motion.js';
+import { useReadingWorkspace } from './workspace.js';
 
 const loadReader = () => import('./reading/ReadingPane.js');
 const ReaderPane = lazy(loadReader);
@@ -27,14 +30,15 @@ function changeView(type: 'book-open' | 'book-close', update: () => void) {
 export default function App() {
   const [recent, setRecent] = useState<DocumentRecord[]>([]);
   const [active, setActive] = useState<DocumentDetail>();
-  const [settings, setSettings] = useState<Config>({ agent: 'codex', theme: 'system', executables: {} });
+  const [settings, setSettings] = useState<Config>({ agent: 'codex', theme: 'system', motion: 'system', executables: {} });
   const [loading, setLoading] = useState(true);
-  const [drawer, setDrawer] = useState(false);
-  const [focus, setFocus] = useState<DrawerFocus>({ tab: 'highlights' });
+  const workspace = useReadingWorkspace();
+  const { companionOpen: drawer, companionFixed: drawerFixed, focus, resetDocument } = workspace;
   const [selection, setSelection] = useState<SelectionBox | null>(null);
   const [savingPassage, setSavingPassage] = useState(false);
   const [jump, setJump] = useState<Jump | null>(null);
   const [dialog, setDialog] = useState<'link' | 'settings' | null>(null);
+  const [picker, setPicker] = useState<'commands' | 'documents' | null>(null);
   const [attachHighlight, setAttachHighlight] = useState<string>();
   const [attaching, setAttaching] = useState(false);
   const [attachProblem, setAttachProblem] = useState('');
@@ -43,7 +47,9 @@ export default function App() {
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const [dragging, setDragging] = useState(false);
   const activeId = useRef<string | undefined>(undefined);
+  const lastDocumentId = useRef<string | undefined>(undefined);
   const openNonce = useRef(0);
+  const positionSaves = useRef(new Map<string, Promise<void>>());
   const dragDepth = useRef(0);
   const noticeTimer = useRef<number>(0);
   const libraryScroll = useRef(0);
@@ -62,13 +68,15 @@ export default function App() {
     const nonce = ++openNonce.current;
     try {
       await Promise.all([loadReader(), api(`/documents/${id}/open`, 'POST')]);
+      await positionSaves.current.get(id);
       const data = await detail(id);
       if (nonce !== openNonce.current) return;
       const open = () => {
         if (nonce !== openNonce.current) return;
         activeId.current = id;
+        if (lastDocumentId.current !== id) resetDocument();
+        lastDocumentId.current = id;
         setActive(data);
-        setFocus({ tab: 'highlights' });
         setSelection(null);
         setJump(null);
         setAttachHighlight(undefined);
@@ -76,8 +84,8 @@ export default function App() {
       if (id !== activeId.current) changeView('book-open', open);
       else open();
       void recents().catch(() => undefined);
-    } catch (error) { report(errorText(error)); }
-  }, [recents, report]);
+    } catch (error) { if (nonce === openNonce.current) report(errorText(error)); }
+  }, [recents, report, resetDocument]);
 
   const importFile = useCallback(async (path?: string) => {
     try {
@@ -92,11 +100,28 @@ export default function App() {
     const reading = Boolean(activeId.current);
     activeId.current = undefined;
     openNonce.current++;
-    const close = () => { setActive(undefined); setSelection(null); setAttachHighlight(undefined); };
+    const close = () => {
+      if (activeId.current) return;
+      setActive(undefined);
+      setSelection(null);
+      setAttachHighlight(undefined);
+    };
     if (reading) changeView('book-close', close);
     else close();
     void recents().catch(error => report(errorText(error)));
   };
+
+  const resumeId = lastDocumentId.current ?? recent[0]?.id;
+  function returnToReader() {
+    if (!activeId.current && resumeId) void openDocument(resumeId);
+  }
+
+  function showDocumentSearch() {
+    setPicker(current => current === 'documents' ? null : 'documents');
+    void recents().catch(error => report(errorText(error)));
+  }
+
+  function showCommandPalette() { setPicker(current => current === 'commands' ? null : 'commands'); }
 
   useEffect(() => {
     let alive = true;
@@ -120,6 +145,13 @@ export default function App() {
     darkMode.addEventListener('change', setTheme);
     return () => darkMode.removeEventListener('change', setTheme);
   }, [settings.theme]);
+
+  useLayoutEffect(() => watchMotionPreference(settings.motion), [settings.motion]);
+
+  const windowButtonsVisible = !active || workspace.headerVisible;
+  useLayoutEffect(() => {
+    void window.desktop.setWindowButtonsVisible(windowButtonsVisible).catch(() => undefined);
+  }, [windowButtonsVisible]);
 
   const refreshActive = useCallback(async () => {
     const id = activeId.current;
@@ -188,9 +220,8 @@ export default function App() {
       if (action === 'attach') {
         openChatPicker(highlight.id);
       } else if (action !== 'highlight') {
-        setDrawer(true);
-        if (action === 'chat') setFocus({ tab: 'chats', highlightId: highlight.id, pendingHighlightId: highlight.id });
-        else setFocus(current => ({ ...current, tab: 'highlights', highlightId: highlight.id, note: true }));
+        if (action === 'chat') workspace.showCompanion({ tab: 'chats', highlightId: highlight.id, pendingHighlightId: highlight.id });
+        else workspace.showCompanion(current => ({ ...current, tab: 'highlights', highlightId: highlight.id, note: true }));
       } else report('Highlight saved', false);
       await refreshActive();
     } catch (error) { report(errorText(error)); }
@@ -214,14 +245,16 @@ export default function App() {
       await refreshActive();
       if (activeId.current !== documentId) return;
       setAttachHighlight(undefined);
-      setDrawer(true);
-      setFocus({ tab: 'chats', highlightId, threadId, pendingHighlightId: highlightId });
+      workspace.showCompanion({ tab: 'chats', highlightId, threadId, pendingHighlightId: highlightId });
     } catch (error) { setAttachProblem(errorText(error)); }
     finally { setAttaching(false); }
   }
 
   const setPosition = useCallback((id: string, position: Position) => {
-    void api(`/documents/${id}/position`, 'PATCH', position).catch(() => undefined);
+    const previous = positionSaves.current.get(id) ?? Promise.resolve();
+    const save = previous.then(() => api(`/documents/${id}/position`, 'PATCH', position)).then(() => undefined, () => undefined);
+    positionSaves.current.set(id, save);
+    void save.then(() => { if (positionSaves.current.get(id) === save) positionSaves.current.delete(id); });
   }, []);
 
   const goTo = (highlight: Highlight) => setJump({ highlight, request: performance.now() });
@@ -229,6 +262,32 @@ export default function App() {
     setActive(current => current?.document.id === update.id ? { ...current, document: update } : current);
     void recents().catch(() => undefined);
   }
+
+  const commandHandlers: Record<CommandId, () => void> = {
+    focusMode: workspace.toggleFocusMode, toggleHeader: workspace.toggleHeader,
+    backToLibrary: showLibrary, returnToReader, openHighlights: workspace.openHighlights, openChats: workspace.openChats,
+    toggleLeftSidebar: workspace.toggleContents, toggleRightSidebar: workspace.toggleCompanion,
+    searchDocuments: showDocumentSearch, commandPalette: showCommandPalette,
+  };
+
+  function commandEnabled(id: CommandId): boolean {
+    const scope = commandDefinitions.find(command => command.id === id)?.scope;
+    return scope === 'global' || (scope === 'reader' ? Boolean(active) : !active && Boolean(resumeId));
+  }
+
+  function dispatchCommand(id: CommandId) {
+    if (dialog || attachHighlight || !commandEnabled(id)) return;
+    if (id !== 'searchDocuments' && id !== 'commandPalette') setPicker(null);
+    commandHandlers[id]();
+  }
+
+  const runCommand = useCommandShortcuts(dispatchCommand);
+
+  function selectDocument(id: string) {
+    setPicker(null);
+    if (activeId.current !== id) void openDocument(id);
+  }
+
   return <div className="app-shell" onDragEnter={event => {
     if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; setDragging(true); }
   }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDragLeave={() => {
@@ -241,23 +300,26 @@ export default function App() {
   }}>
     {!active && <header className="app-toolbar"><div className="app-brand"><BookMarked size={17} /><span>Reader</span></div>
       <div className="top-navigation"><button className="text-button" onClick={showLibrary}><LibraryBig size={15} /> Library</button><span className="toolbar-divider" /><button className="text-button toolbar-file" onClick={() => { void importFile(); }}><FolderOpen size={15} /><span>Open file</span></button><button className="text-button toolbar-link" onClick={() => setDialog('link')}><Link2 size={15} /><span>Open link</span></button></div>
-      <div className="toolbar-end"><button className="icon-button" title="Settings" onClick={() => setDialog('settings')}><Settings2 size={17} /></button></div>
+      <div className="toolbar-end"><button className="icon-button" title="Search documents" aria-keyshortcuts={commandKeys('searchDocuments')} onClick={commandHandlers.searchDocuments}><Search size={17} /></button><button className="icon-button" title="Command palette" aria-keyshortcuts={commandKeys('commandPalette')} onClick={commandHandlers.commandPalette}><Command size={17} /></button><button className="icon-button" title="Settings" onClick={() => setDialog('settings')}><Settings2 size={17} /></button></div>
     </header>}
-    {active ? <div className={`reading-workspace ${drawer ? 'drawer-is-open' : ''}`}>
+    {active ? <div className={`reading-workspace${drawer ? ' drawer-is-open' : ''}${drawerFixed ? ' drawer-is-fixed' : ''}`}>
       <Suspense fallback={<div className="reader-message">Opening document…</div>}>
         <ReaderPane key={active.document.id} detail={active} selection={selection} onDocumentUpdate={updateArticle} onAction={action => { void savePassage(action); }}
-          companionOpen={drawer} modalOpen={Boolean(dialog || attachHighlight)} actions={{
-            library: showLibrary, openFile: () => { void importFile(); }, openArticle: () => setDialog('link'),
+          companionOpen={drawer} contentsOpen={workspace.contentsOpen} headerVisible={workspace.headerVisible} focusMode={workspace.focusMode} modalOpen={Boolean(dialog || attachHighlight || picker)} actions={{
+            library: commandHandlers.backToLibrary, openFile: () => { void importFile(); }, openArticle: () => setDialog('link'),
             exportLibrary: () => { void backup(); }, relink: () => { void relink(); }, retain: () => { void retain(); },
-            settings: () => setDialog('settings'), toggleCompanion: () => setDrawer(value => !value),
-          }} events={{ onSelection: setSelection, onPosition: position => setPosition(active.document.id, position), onMissing: report, onHighlight: id => { setDrawer(true); setFocus(current => ({ ...current, tab: 'highlights', highlightId: id, note: false })); }, jump }} />
+            settings: () => setDialog('settings'), toggleCompanion: commandHandlers.toggleRightSidebar, toggleContents: commandHandlers.toggleLeftSidebar, closeContents: workspace.closeContents,
+            toggleFocusMode: commandHandlers.focusMode, toggleHeader: commandHandlers.toggleHeader, searchDocuments: commandHandlers.searchDocuments, commandPalette: commandHandlers.commandPalette,
+          }} events={{ onSelection: setSelection, onPosition: position => setPosition(active.document.id, position), onMissing: report, onHighlight: id => workspace.showCompanion(current => ({ ...current, tab: 'highlights', highlightId: id, note: false })), onCommand: runCommand, jump }} />
       </Suspense>
       <div className="drawer-frame" aria-hidden={!drawer} inert={!drawer}><Suspense fallback={null}>
-        <SidePanel key={active.document.id} detail={active} focus={focus} defaultAgent={settings.agent} visible={drawer} savingPassage={savingPassage} onFocus={setFocus} onClose={() => setDrawer(false)} onJump={goTo} onRefresh={refreshActive} onAttach={openChatPicker} onSettings={() => setDialog('settings')} />
+        <SidePanel key={active.document.id} detail={active} focus={focus} defaultAgent={settings.agent} visible={drawer} fixed={drawerFixed} savingPassage={savingPassage} onFocus={workspace.setFocus} onOpenHighlights={commandHandlers.openHighlights} onOpenChats={commandHandlers.openChats} onToggleFixed={workspace.toggleCompanionFixed} onClose={workspace.closeCompanion} onJump={goTo} onRefresh={refreshActive} onAttach={openChatPicker} onSettings={() => setDialog('settings')} />
       </Suspense></div>
     </div> : <Library documents={recent} scrollPosition={libraryScroll} onOpen={() => { void importFile(); }} onLink={() => setDialog('link')} onDocument={id => { void openDocument(id); }} onSample={() => { void example(); }} onBackup={() => { void backup(); }} loading={loading} />}
     {dragging && <div className="drop-overlay"><FileText size={30} /><strong>Drop a PDF or EPUB</strong></div>}
     {notice && <div className={`notice ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}>{!notice.error && <Check size={16} />}<span>{notice.message}</span><button className="icon-button small" title="Dismiss message" onClick={() => setNotice(undefined)}><X size={15} /></button></div>}
+    {picker === 'commands' && <CommandPalette run={runCommand} enabled={commandEnabled} onClose={() => setPicker(null)} />}
+    {picker === 'documents' && <DocumentSearch documents={recent} loading={loading} onSelect={selectDocument} onClose={() => setPicker(null)} />}
     {dialog === 'settings' && <Suspense fallback={null}><Settings settings={settings} onChange={setSettings} onClose={() => setDialog(null)} /></Suspense>}
     {active && attachHighlight && <Modal title="Add to chat" className="link-modal" onClose={() => { if (!attaching) setAttachHighlight(undefined); }}>
       <header><h2>Add to chat</h2><button className="icon-button" title="Close chat picker" disabled={attaching} onClick={() => setAttachHighlight(undefined)}><X size={18} /></button></header>

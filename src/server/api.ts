@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { EventEmitter } from 'node:events';
 import { z } from 'zod';
-import { articleResourceBytes, epubCfiVersion } from '../shared/model.js';
+import { articleResourceBytes } from '../shared/model.js';
 import type { ThreadEvent } from '../shared/model.js';
 import { addArticle, addFile, addHighlight, addNote, addThread, fail, linkHighlight, openSample, prepareReaderCopy, relinkFile, requireDocument, retainFile, savePosition, sourceFile, touch, updateArticleTitle, updateNote } from './library.js';
 import { articleDigest, requireWebArticle, saveSnapshot, saveSnapshotAsset, snapshotInput } from './article-snapshot.js';
@@ -26,13 +26,12 @@ const agentId = z.enum(['codex', 'grok']);
 const offset = z.number().int().min(0).max(50_000_000);
 const page = z.number().int().min(1).max(200000);
 const cfi = z.string().max(4096).regex(/^epubcfi\(.+\)$/);
-const cfiVersion = z.literal(epubCfiVersion).optional();
 const rect = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().min(0).max(1), height: z.number().min(0).max(1) });
 const passage = z.object({
   quote: z.string().min(1).max(120000), before: z.string().max(1000), after: z.string().max(1000), location: z.string().max(300),
   anchor: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('article'), start: offset, end: offset }),
-    z.object({ kind: z.literal('epub'), cfi, cfiVersion }),
+    z.object({ kind: z.literal('epub'), cfi }),
     z.object({ kind: z.literal('pdf'), pages: z.array(z.object({ page, start: offset, end: offset, rectangles: z.array(rect).max(1500) })).min(1).max(20) }),
   ]),
 });
@@ -151,7 +150,7 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
     }
     if (method === 'PATCH' && action === 'position' && !key) {
       savePosition(storage, id, await input(request, z.object({
-        page: page.optional(), cfi: cfi.optional(), cfiVersion, offset: offset.optional(), webOffset: offset.optional(),
+        page: page.optional(), cfi: cfi.optional(), offset: offset.optional(), webOffset: offset.optional(),
         articleMode: z.enum(['web', 'reader', 'online', 'offline']).optional(),
         layout: z.enum(['single', 'spread', 'scroll']).optional(),
       })));
@@ -203,8 +202,9 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
     localOnly(local);
     if (method === 'GET') { json(response, readSettings(storage)); return; }
     if (method === 'PATCH') {
-      const settings = await input(request, z.object({ agent: agentId, theme: z.enum(['system', 'light', 'dark']), executables: z.object({ codex: filePath.optional(), grok: filePath.optional() }) }));
+      const changes = await input(request, z.object({ agent: agentId, theme: z.enum(['system', 'light', 'dark']), motion: z.enum(['system', 'full', 'reduced']).optional(), executables: z.object({ codex: filePath.optional(), grok: filePath.optional() }) }));
       const before = readSettings(storage);
+      const settings = { ...changes, motion: changes.motion ?? before.motion };
       for (const agent of ['codex', 'grok'] as const) if (before.executables[agent] !== settings.executables[agent]) {
         if ([...chat.active.values()].some(active => active.agentId === agent)) fail(409, 'Stop the active reply before changing its executable.');
         stopAgent(chat.agents, agent);

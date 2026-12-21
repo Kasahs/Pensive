@@ -15,12 +15,22 @@ export interface PdfLinkActions {
   pageAction(action: PdfPageAction): void;
 }
 
-export async function resolvePdfDestination(pdf: PDFDocumentProxy, destination: PdfDestination): Promise<PdfLocation> {
+async function readPdfDestination(pdf: PDFDocumentProxy, destination: PdfDestination) {
   const resolved = typeof destination === 'string' ? await pdf.getDestination(destination) : destination;
   if (!resolved?.length) throw new Error('Missing PDF destination.');
-  const [reference, kind] = resolved;
+  const [reference] = resolved;
   const page = 1 + (typeof reference === 'number' ? reference : await pdf.getPageIndex(reference));
   if (!Number.isInteger(page) || page < 1 || page > pdf.numPages) throw new Error('Invalid PDF destination.');
+  return { page, resolved };
+}
+
+export async function pdfDestinationPage(pdf: PDFDocumentProxy, destination: PdfDestination): Promise<number> {
+  return (await readPdfDestination(pdf, destination)).page;
+}
+
+export async function resolvePdfDestination(pdf: PDFDocumentProxy, destination: PdfDestination): Promise<PdfLocation> {
+  const { page, resolved } = await readPdfDestination(pdf, destination);
+  const kind = resolved[1];
   let left: number | undefined;
   let top: number | undefined;
   switch (kind?.name) {

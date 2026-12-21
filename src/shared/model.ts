@@ -30,13 +30,9 @@ export const articleReaderVersion = 1;
 export const articleReaderFormatVersion = 1;
 
 export const agentNames: Record<AgentId, string> = { codex: 'Codex', grok: 'Grok Build' };
-// Version 2 identifies CFIs based on the manifest's declared EPUB content type.
-export const epubCfiVersion = 2;
-
 export interface Position {
   page?: number;
   cfi?: string;
-  cfiVersion?: typeof epubCfiVersion;
   offset?: number;
   webOffset?: number;
   articleMode?: ArticleMode;
@@ -52,7 +48,7 @@ export interface PdfRange {
 
 export type Anchor =
   | { kind: 'pdf'; pages: PdfRange[] }
-  | { kind: 'epub'; cfi: string; cfiVersion?: typeof epubCfiVersion }
+  | { kind: 'epub'; cfi: string }
   | { kind: 'article'; start: number; end: number };
 
 export interface Passage {
@@ -101,6 +97,7 @@ export interface Thread {
   documentId: string;
   highlightId?: string;
   highlightIds: string[];
+  highlightLinks: { highlightId: string; addedAt?: string }[];
   agent: AgentId;
   title: string;
   createdAt: string;
@@ -123,7 +120,7 @@ export interface Turn {
   id: string;
   threadId: string;
   question: string;
-  context: { quote: string; before: string; after: string; location: string };
+  context: { quote: string; before: string; after: string; location: string; highlightId?: string };
   search: boolean;
   model?: string;
   agentVersion?: string;
@@ -145,6 +142,7 @@ export interface Settings {
   agent: AgentId;
   executables: Partial<Record<AgentId, string>>;
   theme: 'system' | 'light' | 'dark';
+  motion: 'system' | 'full' | 'reduced';
 }
 
 export interface AgentStatus { found: boolean; path?: string; connected: boolean; needsLogin?: boolean }

@@ -8,7 +8,7 @@ import type { Highlight, PdfRange, ReadingLayout } from '../../shared/model.js';
 import { documentPath, errorText, openLink, webLink } from '../api.js';
 import { readingScrollBehavior } from './motion.js';
 import type { ContentsEntry, ReadingViewProps } from './navigation.js';
-import { renderPdfLinks, resolvePdfDestination } from './pdfLinks.js';
+import { pdfDestinationPage, renderPdfLinks, resolvePdfDestination } from './pdfLinks.js';
 import type { PdfDestination, PdfLinkActions, PdfLocation, PdfOutline } from './pdfLinks.js';
 import { containsPoint, nearby, offsets, selectionBox } from './selection.js';
 
@@ -17,7 +17,7 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 const limit = (p: number) => Math.max(0, Math.min(1, p));
 const defaultAspect = 612 / 792;
 const topInset = 65;
-type PdfChapter = ContentsEntry & ({ destination: PdfDestination } | { url: string });
+type PdfChapter = ContentsEntry & ({ destination: PdfDestination; page?: number } | { url: string });
 type PdfTarget = PdfLocation & { animate?: boolean };
 
 function outlineEntries(nodes: PdfOutline, depth = 0, parent = ''): PdfChapter[] {
@@ -101,8 +101,16 @@ export default memo(function PdfView({ document, highlights, events, layout, sca
       saved.current = Math.min(saved.current, loaded.numPages);
       setPage(saved.current);
       setPdf(loaded);
-      void loaded.getOutline().then(nodes => {
-        if (alive && nodes) setOutline(outlineEntries(nodes));
+      void loaded.getOutline().then(async nodes => {
+        if (!alive || !nodes) return;
+        const chapters = outlineEntries(nodes);
+        setOutline(chapters);
+        const located = await Promise.all(chapters.map(async chapter => {
+          if ('url' in chapter) return chapter;
+          const page = await pdfDestinationPage(loaded, chapter.destination).catch(() => undefined);
+          return { ...chapter, page };
+        }));
+        if (alive) setOutline(located);
       }).catch(() => undefined);
     }).catch(error => { if (alive) setProblem(errorText(error)); });
     return () => {
@@ -249,18 +257,30 @@ export default memo(function PdfView({ document, highlights, events, layout, sca
     if (!pdf || !jump || jump.request === handledJump.current || anchor?.kind !== 'pdf') return;
     handledJump.current = jump.request;
     navigationRequest.current++;
+    setSection(undefined);
     const target = anchor.pages[0];
     if (target.page > pdf.numPages) { handlers.current.onMissing('This page is unavailable. The saved highlight is still in the panel.'); return; }
     go({ page: target.page, y: target.rectangles[0]?.y });
   }, [events.jump, go, pdf]);
 
+  const currentSection = useMemo(() => {
+    if (section) return section;
+    let current: string | undefined;
+    let nearest = 0;
+    for (const chapter of outline) if ('destination' in chapter && chapter.page !== undefined && chapter.page <= page && chapter.page >= nearest) {
+      nearest = chapter.page;
+      current = chapter.id;
+    }
+    return current;
+  }, [outline, page, section]);
+
   useEffect(() => {
     if (!count) return;
     onNavigation({
       label: `Page ${page} of ${count}`, pages: { current: page, count, first, last },
-      previous: first > 1, next: last < count, current: section, contents: outline,
+      previous: first > 1, next: last < count, current: currentSection, contents: outline,
     });
-  }, [count, first, last, onNavigation, outline, page, section]);
+  }, [count, currentSection, first, last, onNavigation, outline, page]);
 
   function handleScroll() {
     const el = scroll.current;

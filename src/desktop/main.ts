@@ -167,6 +167,11 @@ function createWindow() {
     webPreferences: { session: session.fromPartition('reader-local'), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, preload: join(desktop, 'preload.cjs') },
   });
   window = browser;
+  if (process.platform === 'darwin') {
+    const restoreButtons = () => { if (!browser.isDestroyed()) browser.setWindowButtonVisibility(true); };
+    browser.webContents.on('did-navigate', restoreButtons);
+    browser.webContents.on('render-process-gone', restoreButtons);
+  }
   articles.attachTo(browser.webContents);
   browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   browser.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');

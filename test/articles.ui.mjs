@@ -32,7 +32,7 @@ const article = '<!doctype html><meta charset="utf-8"><title>Field notes</title>
   '<main><article><h1>Field notes</h1><p id="quote">' + quote + '</p>' +
   '<p>There is always more on the page than the prose. The author also chose the type, the color of the paper, the visual hierarchy, and the diagrams.</p>' +
   '<h2>At the desk</h2><p>The original design should survive a trip outside an internet connection, and a note belongs to the same passage whichever layout the reader chooses.</p>' +
-  '<img alt="A small diagram" src="/diagram.svg"><p id="dynamic"></p>' + illustrations + '<p>The source code has three lines.</p>' + generatedCode +
+  '<img alt="A small diagram" src="/diagram.svg"><p id="dynamic"></p>' + illustrations + '<h3>Further notes</h3><p>The source code has three lines.</p>' + generatedCode +
   '<img id="lazy-diagram" loading="lazy" width="53" height="35" style="margin-top: 4500px" alt="A larger diagram" src="/lazy.svg"></article></main>';
 const fixture = {
   '/article': ['text/html; charset=utf-8', article],
@@ -80,6 +80,16 @@ test('a web article is cached on first open and only Reload fetches a new copy',
   let app = await _electron.launch(options);
   try {
     let page = await app.firstWindow();
+    if (process.platform === 'darwin') await app.evaluate(({ BrowserWindow }) => {
+      const browser = BrowserWindow.getAllWindows()[0];
+      const setVisibility = browser.setWindowButtonVisibility.bind(browser);
+      globalThis.articleWindowButtons = { visible: true, changes: [] };
+      browser.setWindowButtonVisibility = visible => {
+        globalThis.articleWindowButtons.visible = visible;
+        globalThis.articleWindowButtons.changes.push(visible);
+        setVisibility(visible);
+      };
+    });
     const tools = () => page.getByRole('group', { name: 'Reading tools' });
     const reader = () => tools().getByRole('button', { name: 'Reader mode', exact: true });
     const reload = () => tools().getByRole('button', { name: 'Reload page', exact: true });
@@ -105,6 +115,30 @@ test('a web article is cached on first open and only Reload fetches a new copy',
       assert.fail('The article did not reach the expected state.');
     }
 
+    async function checkContentsScroll(readScript) {
+      await readScript(`(() => {
+        const viewport = document.querySelector('.article-scroll') ?? document.scrollingElement;
+        const target = viewport === document.scrollingElement ? document : viewport;
+        const samples = [viewport.scrollTop];
+        window.readerScrollTest = { samples, done: false };
+        target.addEventListener('scroll', () => samples.push(viewport.scrollTop), { passive: true });
+        target.addEventListener('scrollend', () => { window.readerScrollTest.done = true; }, { once: true });
+      })()`);
+      await page.getByRole('button', { name: 'Contents', exact: true }).press('Enter');
+      await page.getByRole('navigation', { name: 'Document contents' }).getByRole('button', { name: 'Further notes', exact: true }).click();
+      const samples = await waitFor(async () => {
+        const result = await readScript('window.readerScrollTest');
+        return result?.done && result.samples.at(-1) > result.samples[0] && result.samples;
+      });
+      assert.ok(samples.some(value => value > samples[0] + 1 && value < samples.at(-1) - 1), 'The contents jump scrolls through intermediate positions');
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByLabel('Animations').selectOption('full');
+    await page.waitForFunction(() => document.documentElement.dataset.motion === 'full');
+    await page.keyboard.press('Escape');
+
     await page.getByRole('region', { name: 'Library', exact: true }).getByRole('button', { name: 'Open link', exact: true }).click();
     await page.getByLabel('Article URL').fill('http://article.reader.test/article');
     await page.getByRole('button', { name: 'Open article', exact: true }).click();
@@ -114,12 +148,115 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     assert.equal(await page.getByRole('button', { name: 'Read offline', exact: true }).count(), 0);
     await page.locator('.article-browser-status').waitFor({ state: 'hidden', timeout: 10000 });
     assert.deepEqual(await waitFor(async () => { const state = await guest(original); return state?.dynamic && state.image && state; }), expected);
+    assert.ok(await page.locator('.article-page-slot webview').evaluate(view => view.getBoundingClientRect().top === view.closest('.reading-pane').getBoundingClientRect().top));
+    assert.ok(await waitFor(() => guest('document.querySelector("h1").getBoundingClientRect().top >= 54')));
     assert.deepEqual(await guest('[typeof window.desktop, typeof require]'), ['undefined', 'undefined']);
     assert.equal((await page.evaluate(() => fetch('/v1/library').then(r => r.json())))[0].offlineCopy, true);
     assert.ok(requests.includes('/lazy.svg'), 'The first cache included a below-the-fold image');
     assert.ok(requests.includes('/custom.svg'), 'Custom lazy-loader images are cached as well');
     assert.ok(requests.includes('/responsive.svg'));
     assert.equal(requests.filter(path => path === '/article').length, 1);
+
+    // Native input inside the isolated webview uses the same command registry as the reader.
+    const guestShortcut = (keyCode, shift = false) => app.evaluate(({ webContents }, input) => {
+      const contents = webContents.getAllWebContents().find(view => view.getType() === 'webview');
+      contents.focus();
+      contents.sendInputEvent({ type: 'keyDown', ...input });
+      contents.sendInputEvent({ type: 'keyUp', ...input });
+    }, { keyCode, modifiers: [process.platform === 'darwin' ? 'meta' : 'control', ...(shift ? ['shift'] : [])] });
+    await guestShortcut('P', true);
+    const commandPalette = page.getByRole('dialog', { name: 'Command palette' });
+    await commandPalette.waitFor();
+    await page.keyboard.press('Escape');
+    await commandPalette.waitFor({ state: 'hidden' });
+    await guestShortcut('F', true);
+    await page.locator('.reading-titlebar').waitFor({ state: 'hidden' });
+    await guestShortcut('F', true);
+    await page.locator('.reading-titlebar').waitFor();
+    await guestShortcut('P');
+    const documentSearch = page.getByRole('dialog', { name: 'Search documents' });
+    await documentSearch.waitFor();
+    await page.keyboard.press('Escape');
+    await documentSearch.waitFor({ state: 'hidden' });
+
+    // Web articles have the widest toolbar. Check every top button at the minimum window width.
+    const originalSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
+    const originalWidth = await page.evaluate(() => innerWidth);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(780, 650));
+    await page.waitForFunction(() => innerWidth <= 800);
+    const titlebar = page.locator('.reading-titlebar');
+    const drawer = page.locator('.drawer-frame');
+    const pin = drawer.getByRole('button', { name: 'Fixed sidebar' });
+    const waitForDrawer = open => page.waitForFunction(open => {
+      const workspace = document.querySelector('.reading-workspace');
+      return workspace.classList.contains('drawer-is-open') === open &&
+        [workspace, workspace.querySelector('.reading-titlebar'), workspace.querySelector('.drawer-frame')].every(node => node.getAnimations().length === 0);
+    }, open);
+    const revealTools = async () => {
+      await titlebar.hover({ position: { x: 200, y: 20 } });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.reader-control-end')).opacity === '1');
+    };
+    for (const fixed of [false, true]) {
+      await revealTools();
+      await tools().getByRole('button', { name: 'Show reading companion' }).click();
+      await waitForDrawer(true);
+      if (fixed) { await pin.click(); await waitForDrawer(true); }
+      assert.equal(await pin.getAttribute('aria-pressed'), String(fixed));
+      await revealTools();
+      const geometry = await page.evaluate(() => {
+        const title = document.querySelector('.reader-title').getBoundingClientRect();
+        const start = document.querySelector('.reader-control-start').getBoundingClientRect();
+        const end = document.querySelector('.reader-control-end').getBoundingClientRect();
+        const sidebar = document.querySelector('.drawer-frame').getBoundingClientRect();
+        const buttons = [...document.querySelectorAll('.reader-control-group button, .panel-heading-actions button')];
+        return {
+          clearTitle: title.left >= start.right && title.right <= end.left,
+          clearSidebar: end.right < sidebar.left,
+          covered: buttons.filter(button => {
+            const bounds = button.getBoundingClientRect();
+            return document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)?.closest('button') !== button;
+          }).map(button => button.title),
+        };
+      });
+      assert.deepEqual(geometry, { clearTitle: true, clearSidebar: true, covered: [] });
+      if (process.platform === 'darwin') {
+        await waitFor(() => app.evaluate(() => globalThis.articleWindowButtons.visible));
+        const from = await app.evaluate(() => globalThis.articleWindowButtons.changes.length);
+        for (const button of [reader(), reload(), tools().getByRole('button', { name: 'Reading options', exact: true })]) {
+          await button.hover();
+          await setTimeout(100);
+        }
+        assert.deepEqual(await app.evaluate((_electron, from) => globalThis.articleWindowButtons.changes.slice(from), from), [], 'Moving between the portal buttons and reader tools keeps the native traffic lights visible');
+      }
+      for (const name of ['Reading options', 'Document actions']) {
+        await tools().getByRole('button', { name, exact: true }).click();
+        const menu = titlebar.getByRole('group', { name, exact: true });
+        await menu.waitFor();
+        const bounds = await menu.boundingBox();
+        const sidebar = await drawer.boundingBox();
+        assert.ok(bounds.x + bounds.width < sidebar.x, `${name} stays outside the companion`);
+        await page.keyboard.press('Escape');
+      }
+      await revealTools();
+      await tools().getByRole('button', { name: 'Hide reading companion' }).click();
+      await waitForDrawer(false);
+      if (fixed) {
+        await revealTools();
+        await tools().getByRole('button', { name: 'Show reading companion' }).click();
+        await waitForDrawer(true);
+        assert.equal(await pin.getAttribute('aria-pressed'), 'true');
+        await pin.click();
+        await waitForDrawer(true);
+        await revealTools();
+        await tools().getByRole('button', { name: 'Hide reading companion' }).click();
+        await waitForDrawer(false);
+      }
+    }
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), originalSize);
+    await page.waitForFunction(width => innerWidth === width, originalWidth);
+
+    await checkContentsScroll(guest);
+    await guest('window.scrollTo({top: 0, behavior: "instant"})');
 
     const toolbar = page.getByRole('toolbar', { name: 'Selected passage' });
     await app.evaluate(async ({ webContents }) => {
@@ -165,6 +302,7 @@ test('a web article is cached on first open and only Reload fetches a new copy',
     assert.equal(await page.locator('.article-sheet .article-body p').first().textContent(), quote);
     assert.equal(await page.locator('.article-body h2').textContent(), 'At the desk');
     assert.match(await page.locator('.article-body').textContent(), /Loaded by the original script/);
+    await checkContentsScroll(script => page.evaluate(script));
     const readerBody = page.locator('.article-body');
     const renderedCode = readerBody.locator('pre > code.language-cpp');
     assert.equal(await renderedCode.count(), 1);

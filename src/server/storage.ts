@@ -16,8 +16,8 @@ export interface DocumentRow {
   reader_format: number;
 }
 
-export const schemaVersion = 4;
-export const defaultSettings: Settings = { agent: 'codex', theme: 'system', executables: {} };
+export const schemaVersion = 5;
+export const defaultSettings: Settings = { agent: 'codex', theme: 'system', motion: 'system', executables: {} };
 
 export function openStorage(root: string): Storage {
   mkdirSync(join(root, 'blobs'), { recursive: true, mode: 0o700 });
@@ -95,6 +95,13 @@ export function openStorage(root: string): Storage {
     PRAGMA user_version=4;
     COMMIT;
   `);
+  if (version < 5) db.exec(`
+    BEGIN;
+    ALTER TABLE thread_highlights ADD COLUMN added_at TEXT;
+    UPDATE thread_highlights SET added_at=(SELECT t.created_at FROM threads t WHERE t.id=thread_id AND t.highlight_id=thread_highlights.highlight_id);
+    PRAGMA user_version=5;
+    COMMIT;
+  `);
   return { root, db };
 }
 
@@ -140,8 +147,8 @@ export function recentDocuments(storage: Storage): DocumentRecord[] {
 
 type ThreadRow = { id: string; document_id: string; highlight_id: string | null; agent: AgentId; title: string; created_at: string; session_id: string | null; session_host: string | null };
 
-export function threadView(row: ThreadRow, highlightIds = row.highlight_id ? [row.highlight_id] : []): Thread {
-  return { id: row.id, documentId: row.document_id, highlightId: row.highlight_id ?? undefined, highlightIds, agent: row.agent, title: row.title, createdAt: row.created_at };
+export function threadView(row: ThreadRow, highlightLinks: Thread['highlightLinks'] = row.highlight_id ? [{ highlightId: row.highlight_id, addedAt: row.created_at }] : []): Thread {
+  return { id: row.id, documentId: row.document_id, highlightId: row.highlight_id ?? undefined, highlightIds: highlightLinks.map(link => link.highlightId), highlightLinks, agent: row.agent, title: row.title, createdAt: row.created_at };
 }
 
 export function threadRow(storage: Storage, id: string): ThreadRow | undefined {
@@ -156,17 +163,18 @@ export function noteView(row: NoteRow): Note {
 
 export function readDetail(storage: Storage, row: DocumentRow): DocumentDetail {
   const threadRows = storage.db.prepare('SELECT * FROM threads WHERE document_id=? ORDER BY created_at, rowid').all(row.id) as unknown as ThreadRow[];
-  const links = storage.db.prepare(`SELECT th.thread_id, th.highlight_id FROM thread_highlights th
-    JOIN threads t ON t.id=th.thread_id WHERE t.document_id=?`).all(row.id) as { thread_id: string; highlight_id: string }[];
+  const links = storage.db.prepare(`SELECT th.thread_id, th.highlight_id, th.added_at FROM thread_highlights th
+    JOIN threads t ON t.id=th.thread_id WHERE t.document_id=? ORDER BY th.rowid`).all(row.id) as { thread_id: string; highlight_id: string; added_at: string | null }[];
   const notes = (storage.db.prepare(`SELECT n.* FROM notes n JOIN highlights h ON h.id=n.highlight_id
     WHERE h.document_id=? ORDER BY n.rowid`).all(row.id) as unknown as NoteRow[]).map(noteView);
   const groupedNotes = new Map<string, Note[]>();
   const counts = new Map<string, number>();
-  const linkedHighlights = new Map<string, string[]>();
+  const linkedHighlights = new Map<string, Thread['highlightLinks']>();
   for (const link of links) {
     const group = linkedHighlights.get(link.thread_id);
-    if (group) group.push(link.highlight_id);
-    else linkedHighlights.set(link.thread_id, [link.highlight_id]);
+    const attachment = { highlightId: link.highlight_id, addedAt: link.added_at ?? undefined };
+    if (group) group.push(attachment);
+    else linkedHighlights.set(link.thread_id, [attachment]);
     counts.set(link.highlight_id, (counts.get(link.highlight_id) ?? 0) + 1);
   }
   const threads = threadRows.map(thread => threadView(thread, linkedHighlights.get(thread.id) ?? []));
@@ -213,7 +221,7 @@ export function recoverTurns(storage: Storage): void {
 
 export function readSettings(storage: Storage): Settings {
   const row = storage.db.prepare("SELECT value FROM config WHERE key='settings'").get();
-  return row ? JSON.parse(String(row.value)) as Settings : { ...defaultSettings, executables: {} };
+  return { ...defaultSettings, executables: {}, ...(row ? JSON.parse(String(row.value)) as Partial<Settings> : {}) };
 }
 
 export function saveSettings(storage: Storage, settings: Settings): void {

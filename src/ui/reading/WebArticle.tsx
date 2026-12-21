@@ -6,8 +6,10 @@ import type { IpcMessageEvent, WebviewTag } from 'electron';
 import { BookOpen, RotateCw } from 'lucide-react';
 import type { DocumentRecord } from '../../shared/model.js';
 import { errorText, openLink } from '../api.js';
+import { commandForShortcut, shortcutChords } from '../commands.js';
 import { dismissEscape, dismissOutside } from '../dismissal.js';
 import ArticleView from './ArticleView.js';
+import { readingScrollBehavior } from './motion.js';
 import type { ReadingNavigation, ReadingViewProps } from './navigation.js';
 import type { HighlightHover, SelectionBox } from './selection.js';
 
@@ -140,6 +142,11 @@ function CachedPage(props: ReadingViewProps & { offset: RefObject<number> }) {
       switch (event.channel) {
         case 'article:outside': dismissOutside(frame); break;
         case 'article:escape': dismissEscape(true); break;
+        case 'article:shortcut': {
+          const command = typeof value === 'string' && commandForShortcut(value);
+          if (command) handlers.events.onCommand(command);
+          break;
+        }
         case 'article:link': if (typeof value === 'string') openLink(value); break;
         case 'article:missing': handlers.events.onMissing('Reader could not place this highlight on the page. Its quote and notes are still available.'); break;
         case 'article:navigation': handlers.onNavigation(value as ReadingNavigation); break;
@@ -173,10 +180,11 @@ function CachedPage(props: ReadingViewProps & { offset: RefObject<number> }) {
         if (!mounted) return;
         const handlers = latest.current;
         frame.setZoomFactor(handlers.scale);
-        void frame.send('article:setup', offset.current);
+        const headerInset = parseFloat(getComputedStyle(frame).getPropertyValue('--reader-title-height'));
+        void frame.send('article:setup', offset.current, headerInset, shortcutChords);
         handlers.controls.current = {
-          turn: step => { void frame.send('article:turn', step); },
-          goTo: index => { void frame.send('article:heading', Number(index)); },
+          turn: step => { void frame.send('article:turn', step, readingScrollBehavior()); },
+          goTo: index => { void frame.send('article:heading', Number(index), readingScrollBehavior()); },
           clearSelection: () => { void frame.send('article:clear-selection'); },
         };
         setReady(true);
@@ -204,7 +212,7 @@ function CachedPage(props: ReadingViewProps & { offset: RefObject<number> }) {
   }, [props.highlights, ready]);
 
   useEffect(() => {
-    if (ready && props.events.jump) void view.current?.send('article:jump', props.events.jump.highlight);
+    if (ready && props.events.jump) void view.current?.send('article:jump', props.events.jump.highlight, readingScrollBehavior());
   }, [props.events.jump, ready]);
 
   return <div className="article-browser">

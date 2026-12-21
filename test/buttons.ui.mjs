@@ -118,7 +118,9 @@ test('a highlight opens only its linked chats and can be attached without sendin
     const panel = page.getByRole('complementary', { name: 'Highlights and AI chats' });
     const transcript = panel.getByRole('log', { name: 'Conversation' });
     const composer = panel.getByRole('textbox', { name: 'Question for the agent' });
-    const picker = panel.getByRole('combobox', { name: 'Conversation' });
+    const heading = panel.locator('.thread-heading strong');
+    await paragraphs.first().waitFor();
+    const documentId = (await localJson(socket, '/v1/library'))[0].id;
     async function select(index, action) {
       await paragraphs.nth(index).evaluate(node => {
         node.scrollIntoView({ block: 'center' });
@@ -134,14 +136,16 @@ test('a highlight opens only its linked chats and can be attached without sendin
     async function ask(question) {
       await composer.fill(question);
       await panel.getByRole('button', { name: 'Send question', exact: true }).click();
-      await picker.locator('option', { hasText: `Reading chat: ${question}` }).waitFor({ state: 'attached' });
+      const title = `Reading chat: ${question}`;
+      await heading.filter({ hasText: title }).waitFor();
+      const detail = await localJson(socket, `/v1/documents/${documentId}`);
+      return detail.threads.find(thread => thread.title === title).id;
     }
 
     await select(0, 'New AI chat');
     await transcript.getByLabel('Passage for next question').waitFor();
     assert.match(await transcript.locator('.passage-message blockquote').textContent(), /There is a small pause/);
-    await ask('First passage');
-    const firstThread = await picker.inputValue();
+    const firstThread = await ask('First passage');
     await transcript.getByLabel('Highlighted passage').waitFor();
     assert.equal(await transcript.locator('.passage-message.pending').count(), 0);
     assert.match(await transcript.locator('.chat-message.user').first().textContent(), /There is a small pause/);
@@ -169,11 +173,25 @@ test('a highlight opens only its linked chats and can be attached without sendin
     assert.equal((await localJson(socket, `/v1/threads/${firstThread}`)).at(-1).context.quote, '');
     assert.equal(await transcript.locator('.passage-message').count(), 1);
 
+    const passage = transcript.getByLabel('Highlighted passage');
+    await transcript.locator('.chat-transcript-content').evaluate(node => { node.parentElement.scrollTop = node.parentElement.scrollHeight; });
+    const readerOffset = await page.locator('.article-scroll').evaluate(node => node.scrollTop);
+    await firstCount.click();
+    await panel.getByRole('region', { name: 'Highlights in this chat' }).getByRole('button', { name: /There is a small pause/ }).click();
+    await page.waitForFunction(() => {
+      const target = document.querySelector('.passage-message');
+      const viewport = document.querySelector('.chat-transcript-content')?.parentElement;
+      return target && viewport && Math.abs(target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12) < 3;
+    });
+    assert.equal(await page.locator('.article-scroll').evaluate(node => node.scrollTop), readerOffset);
+    assert.equal(await passage.evaluate(node => getComputedStyle(node).borderLeftWidth), '1px');
+    assert.equal(await panel.getByRole('combobox', { name: 'Conversation' }).count(), 0);
+
     await select(1, 'Add to chat');
     const dialog = page.getByRole('dialog', { name: 'Add to chat' });
     await dialog.getByRole('button', { name: /First passage.*Current chat/ }).click();
     await dialog.waitFor({ state: 'hidden' });
-    assert.equal(await picker.inputValue(), firstThread);
+    assert.match(await heading.textContent(), /First passage/);
     assert.equal((await localJson(socket, `/v1/threads/${firstThread}`)).length, 2);
     assert.match(await transcript.locator('.passage-message.pending blockquote').textContent(), /A margin gives the pause/);
     await panel.getByRole('button', { name: '2 highlights', exact: true }).click();
@@ -183,18 +201,24 @@ test('a highlight opens only its linked chats and can be attached without sendin
     await attached.waitFor({ state: 'hidden' });
 
     await select(1, 'New AI chat');
-    await picker.locator('option:checked', { hasText: 'New conversation' }).waitFor({ state: 'attached' });
-    await ask('Second passage');
-    assert.notEqual(await picker.inputValue(), firstThread);
+    await heading.filter({ hasText: 'New conversation' }).waitFor();
+    const secondThread = await ask('Second passage');
+    assert.notEqual(secondThread, firstThread);
+    await panel.getByRole('button', { name: 'Back to conversations' }).click();
+    const conversations = panel.locator('.thread-list');
+    assert.equal(await conversations.getByRole('button').count(), 2);
+    await conversations.getByRole('button', { name: /Second passage/ }).click();
+    await heading.filter({ hasText: 'Second passage' }).waitFor();
     await panel.getByRole('button', { name: /^Highlights/ }).click();
     const first = panel.getByRole('button', { name: /There is a small pause.*1 chat/ });
     await first.click();
     const linked = panel.getByRole('list', { name: 'Chats linked to this highlight' });
     assert.equal(await linked.getByRole('button').count(), 1);
     await linked.getByRole('button', { name: /First passage/ }).click();
-    assert.equal(await picker.inputValue(), firstThread);
+    await heading.filter({ hasText: 'First passage' }).waitFor();
     await panel.getByText('First passage', { exact: true }).waitFor();
     assert.equal(await transcript.locator('.passage-message.pending').count(), 0);
+    await transcript.locator('.passage-message').filter({ hasText: 'A margin gives the pause' }).waitFor();
 
     await paragraphs.nth(1).scrollIntoViewIfNeeded();
     const point = await paragraphs.nth(1).evaluate(async node => {

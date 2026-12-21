@@ -4,7 +4,6 @@ import type { Book } from 'epubjs';
 import type { PackagingManifestObject } from 'epubjs/types/packaging';
 import type Section from 'epubjs/types/section';
 import { webLink } from '../api.js';
-import { markedRange, offsets, rangeAt } from './selection.js';
 
 const xhtml = 'application/xhtml+xml';
 const xhtmlNamespace = 'http://www.w3.org/1999/xhtml';
@@ -45,46 +44,7 @@ export function configureEpubContent(book: Book, manifest: PackagingManifestObje
     const doc = await request(url, 'xhtml');
     if (doc instanceof Document && doc.documentElement?.namespaceURI === xhtmlNamespace &&
         !doc.getElementsByTagNameNS(parserErrorNamespace, 'parsererror').length) return doc;
-    // Some older packages declare XHTML but contain markup that needs HTML error recovery.
+    // A publication may declare XHTML while containing markup that needs HTML error recovery.
     return request(url, 'html');
   };
-}
-
-function rangeFromCfi(cfi: EpubCFI, doc: Document): Range | undefined {
-  try {
-    const range = cfi.toRange(doc);
-    if (range && doc.body?.contains(range.startContainer) && doc.body.contains(range.endContainer)) return range;
-  } catch {
-    // A saved DOM path may refer to a node that was created by the old parser.
-  }
-}
-
-export async function remapLegacyEpubCfi(book: Book, cfi: string, quote?: string): Promise<string | undefined> {
-  const locator = new EpubCFI(cfi);
-  const section = book.spine.get(locator.spinePos);
-  if (!section) return;
-  if (!/\.html?$/i.test(section.href) || book.packaging.manifest[section.idref]?.type !== xhtml) return cfi;
-
-  await section.load(book.load.bind(book));
-  const current = section.document;
-  if (current.contentType !== xhtml) return cfi;
-  const body = current.body;
-  const direct = rangeFromCfi(locator, current);
-  const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
-  if (quote && direct && normalize(direct.toString()) === normalize(quote)) return cfi;
-
-  const old = await book.archive.request(book.resolve(section.href), 'html');
-  const legacyRange = old instanceof Document ? rangeFromCfi(locator, old) : undefined;
-  const previous = legacyRange && old instanceof Document ? offsets(old.body, legacyRange) : undefined;
-  if (quote) {
-    const found = markedRange(body, previous?.start ?? -1, previous?.end ?? -1, quote);
-    return found ? section.cfiFromRange(found) : undefined;
-  }
-
-  // Markup can change without moving characters. Carry the old page position across by text offset.
-  if (previous && old instanceof Document && old.body.textContent === body.textContent) {
-    const found = rangeAt(body, previous.start, previous.end);
-    if (found) return section.cfiFromRange(found);
-  }
-  return direct ? cfi : undefined;
 }

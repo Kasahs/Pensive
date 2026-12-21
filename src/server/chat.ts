@@ -51,7 +51,7 @@ export function startTurn(chat: Chat, threadId: string, question: string, nearby
   if ((passage?.quote.length ?? 0) > 16000) fail(400, 'Select a shorter excerpt before asking an agent.');
   const turn: Turn = {
     id: randomUUID(), threadId, question, search, status: 'streaming', reply: '', sources: [], results: [],
-    context: { quote: passage?.quote ?? '', before: nearby ? passage?.before ?? '' : '', after: nearby ? passage?.after ?? '' : '', location: passage?.location ?? '' },
+    context: { highlightId: highlightId ?? undefined, quote: passage?.quote ?? '', before: nearby ? passage?.before ?? '' : '', after: nearby ? passage?.after ?? '' : '', location: passage?.location ?? '' },
     createdAt: new Date().toISOString(),
   };
   const active: ActiveTurn = { turn, agentId: thread.agent, stopped: false, finished: Promise.resolve() };

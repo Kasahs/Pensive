@@ -95,7 +95,7 @@ async function launch(agents: Agents, id: AgentId): Promise<RunningAgent> {
     environment.INITIAL_AGENT_MODE = 'read-only';
     environment.CODEX_CONFIG = JSON.stringify({ web_search: 'live', sandbox_mode: 'read-only', approval_policy: 'never' });
   }
-  const child = spawn(executable, id === 'grok' ? ['--no-auto-update', 'agent', 'stdio'] : [], {
+  const child = spawn(executable, id === 'grok' ? ['--no-auto-update', '--sandbox', 'read-only', '--permission-mode', 'default', 'agent', '--no-leader', 'stdio'] : [], {
     cwd: agents.cwd, env: environment, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'],
   });
   child.stderr.resume();
@@ -157,7 +157,11 @@ async function setReadingMode(connection: ClientConnection, agent: AgentId, sess
     }
     return;
   }
-  throw new Error(`${agentNames[agent]} did not offer ${agent === 'codex' ? 'Read-only' : 'Ask'} mode. Use a compatible CLI build.`);
+  // Grok Build 1.0.112 advertises model and reasoning effort, without an ACP session mode.
+  // Ask is optional for Grok because the read-only launch sandbox and permission handler
+  // apply independently of ACP mode negotiation. Codex still requires its read-only mode.
+  if (agent === 'grok') return;
+  throw new Error(`${agentNames[agent]} did not offer Read-only mode. Use a compatible CLI build.`);
 }
 
 export async function readingSession(agents: Agents, id: AgentId, savedId?: string): Promise<{ agent: RunningAgent; sessionId: string; resumed: boolean; model?: string }> {

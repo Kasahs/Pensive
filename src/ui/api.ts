@@ -10,7 +10,7 @@ declare global {
       filePath(file: File): string;
       openExternal(url: string): Promise<void>;
       widgetIsolated(token: string): Promise<boolean>;
-      setWindowButtons(visible: boolean): Promise<void>;
+      setWindowButtonsVisible(visible: boolean): Promise<void>;
       startArticle(guestId: number, id: string): Promise<void>;
       cacheArticle(id: string, reload: boolean, width: number, height: number): Promise<DocumentRecord>;
       prepareArticle(id: string, width: number, height: number): Promise<DocumentRecord>;
