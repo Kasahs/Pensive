@@ -202,9 +202,13 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
     localOnly(local);
     if (method === 'GET') { json(response, readSettings(storage)); return; }
     if (method === 'PATCH') {
-      const changes = await input(request, z.object({ agent: agentId, theme: z.enum(['system', 'light', 'dark']), motion: z.enum(['system', 'full', 'reduced']).optional(), executables: z.object({ codex: filePath.optional(), grok: filePath.optional() }) }));
+      const changes = await input(request, z.object({
+        agent: agentId, theme: z.enum(['system', 'light', 'dark']), motion: z.enum(['system', 'full', 'reduced']).optional(),
+        tint: z.object({ hue: z.number().int().min(0).max(359), strength: z.number().int().min(0).max(100) }).optional(),
+        executables: z.object({ codex: filePath.optional(), grok: filePath.optional() }),
+      }));
       const before = readSettings(storage);
-      const settings = { ...changes, motion: changes.motion ?? before.motion };
+      const settings = { ...changes, motion: changes.motion ?? before.motion, tint: changes.tint ?? before.tint };
       for (const agent of ['codex', 'grok'] as const) if (before.executables[agent] !== settings.executables[agent]) {
         if ([...chat.active.values()].some(active => active.agentId === agent)) fail(409, 'Stop the active reply before changing its executable.');
         stopAgent(chat.agents, agent);

@@ -2,13 +2,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { assetPath, documentPath, errorText, openLink } from '../api.js';
+import { documentStyles, watchIllustrations } from '../theme/documents.js';
 import { readingScrollBehavior } from './motion.js';
 import { containsPoint, markedRange, nearby, offsets, selectionBox } from './selection.js';
 import type { ReadingViewProps } from './navigation.js';
 
+const readingStyles = documentStyles('.article-body');
 const headingSelector = 'h1, h2, h3, h4, h5, h6';
 
-export default function ArticleView({ document: item, highlights, events, scale, controls, onNavigation }: ReadingViewProps) {
+export default function ArticleView({ document: item, colours, highlights, events, scale, controls, onNavigation }: ReadingViewProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const marks = useRef<{ id: string; range: Range }[]>([]);
@@ -39,6 +41,10 @@ export default function ArticleView({ document: item, highlights, events, scale,
   }, [html, item.id]);
   // Keep the text nodes and the saved highlight ranges attached across companion updates.
   const markup = useMemo(() => ({ __html: clean }), [clean]);
+
+  useLayoutEffect(() => {
+    if (clean && content.current && colours.dimImages) return watchIllustrations(content.current);
+  }, [clean, colours.dimImages]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -145,6 +151,7 @@ export default function ArticleView({ document: item, highlights, events, scale,
   }
 
   return <div className="reading-scroll article-scroll" ref={scroll}>
+      <style>{readingStyles}</style>
       {problem ? <div className="reader-message" role="alert">{problem}</div> : !clean ? <div className="reader-message reader-loading">Opening article…</div> : <article className="article-sheet" style={{ '--reading-size': String(scale) } as React.CSSProperties}>
         <header className="article-heading"><div className="article-source">{item.url ? new URL(item.url).hostname.replace(/^www\./, '') : 'Reader sample'}</div><h1>{item.title}</h1>{item.byline && <p className="article-byline">{item.byline}</p>}</header>
         <div ref={content} className="article-body" onMouseUp={select} onKeyUp={select} onPointerMove={event => {

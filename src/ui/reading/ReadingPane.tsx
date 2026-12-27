@@ -1,9 +1,11 @@
 // Centers the document at its target width inside the moving reader and hosts its controls.
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, Command, Ellipsis, FileText, FileWarning, FolderOpen, Highlighter, Link2, ListTree, Maximize2, MessageCircle, MessageSquarePlus, Minus, NotebookPen, PanelRight, PanelTop, Plus, Rows3, Search, Settings2, X } from 'lucide-react';
 import type { DocumentDetail, DocumentRecord, ReadingLayout } from '../../shared/model.js';
 import { openLink } from '../api.js';
+import { contrast } from '../theme/palette.js';
+import type { Palette } from '../theme/palette.js';
 import { commandKeys } from '../commands.js';
 import { useDismissible } from '../dismissal.js';
 import { pageTurn } from './navigation.js';
@@ -45,7 +47,8 @@ function isWorkspaceControl(target: Node | null): boolean {
   return Boolean((target as Element | null)?.closest?.('.reading-titlebar, .reader-navigator, .drawer-frame'));
 }
 
-export default function ReadingPane({ detail, events, selection, onAction, onDocumentUpdate, actions, companionOpen, contentsOpen, headerVisible, focusMode, modalOpen }: {
+export default function ReadingPane({ palette, detail, events, selection, onAction, onDocumentUpdate, actions, companionOpen, contentsOpen, headerVisible, focusMode, modalOpen }: {
+  palette: Palette;
   detail: DocumentDetail; events: ReadingEvents; selection: SelectionBox | null;
   onAction(action: PassageAction): void; onDocumentUpdate(document: DocumentRecord): void;
   actions: ReaderActions; companionOpen: boolean; contentsOpen: boolean; headerVisible: boolean; focusMode: boolean; modalOpen: boolean;
@@ -55,6 +58,12 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const Surface = document.kind === 'pdf' ? Pdf : document.kind === 'epub' ? Epub : Article;
   const [preferredLayout, setPreferredLayout] = useState<ReadingLayout>(document.position.layout ?? (document.kind === 'epub' ? 'single' : 'scroll'));
   const [scale, setScale] = useState(1);
+  const [original, setOriginal] = useState(false);
+  const [themeSite, setThemeSite] = useState(false);
+  const [dim, setDim] = useState(true);
+  const night = contrast(palette.paper, '#ffffff') > 4.5;
+  const dimImages = dim && night && !original;
+  const colours = useMemo(() => ({ palette, original, dimImages }), [palette, original, dimImages]);
   const [navigation, setNavigation] = useState<ReadingNavigation>();
   const [menu, setMenu] = useState<'appearance' | 'actions'>();
   const [fitsSpread, setFitsSpread] = useState(true);
@@ -146,7 +155,7 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   }, [contentsOpen, currentEntry, currentPage, outline.length, pageCount]);
 
   const hoveredHighlight = !selection && !blocked && hover ? highlights.find(mark => mark.id === hover.id) : undefined;
-  const viewProps = { document, highlights, events: { ...events, onHighlightHover }, layout, sidebarWidth, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
+  const viewProps = { document, colours, highlights, events: { ...events, onHighlightHover }, layout, sidebarWidth, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
   const selectionInset = Math.min(186, window.innerWidth / 2);
   return <section className="reading-pane" aria-label="Reading pane" data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}
     onPointerLeave={() => setHover(null)} onScrollCapture={() => setHover(null)}>
@@ -176,6 +185,15 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
           <button className="icon-button" aria-label={pdf ? 'Zoom in' : 'Larger text'} title={pdf ? 'Zoom in' : 'Larger text'} disabled={scale >= maxScale}
             onClick={() => setScale(value => Math.min(maxScale, value + scaleStep))}><Plus size={15} /></button>
         </div>
+        {(document.kind !== 'article' || webArticle || night) && <fieldset className="reader-layout reader-colours">
+          <legend>Colour</legend>
+          {document.kind !== 'article' && <button aria-pressed={original} onClick={() => setOriginal(value => !value)}>
+            Original colours {original && <Check className="reader-layout-check" size={14} />}</button>}
+          {webArticle && <button className="site-colours" aria-pressed={themeSite} onClick={() => setThemeSite(value => !value)}>
+            Theme web page {themeSite && <Check className="reader-layout-check" size={14} />}</button>}
+          {!original && night && <button className="image-colours" aria-pressed={dim} onClick={() => setDim(value => !value)}>
+            Dim bright images {dim && <Check className="reader-layout-check" size={14} />}</button>}
+        </fieldset>}
         {document.kind !== 'article' && <fieldset className="reader-layout">
           <legend>Layout</legend>
           {layouts.map(({ value, label, Icon }) => <button key={value} aria-pressed={preferredLayout === value}
@@ -205,7 +223,7 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
     <div className="reading-surface" ref={surface}>
       {!document.available ? <div className="reader-message missing-file"><FileWarning size={26} /><h2>Locate the original file</h2><p>Relink an exact copy to restore its pages and highlights.</p><button className="button primary" onClick={actions.relink}>Relink file</button></div> :
         <Suspense fallback={<div className="reader-message">Opening document…</div>}>
-          {webArticle ? <WebArticle {...viewProps} toolbar={articleToolbar} onDocumentUpdate={onDocumentUpdate} /> : <Surface {...viewProps} />}
+          {webArticle ? <WebArticle {...viewProps} themeSite={themeSite} toolbar={articleToolbar} onDocumentUpdate={onDocumentUpdate} /> : <Surface {...viewProps} />}
         </Suspense>}
     </div>
     <aside id="reader-contents" className="reader-contents" ref={contentsPanel} aria-label="Contents" aria-hidden={!contentsOpen} inert={!contentsOpen}>

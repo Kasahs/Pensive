@@ -8,6 +8,7 @@ import type { DocumentRecord } from '../../shared/model.js';
 import { errorText, openLink } from '../api.js';
 import { commandForShortcut, shortcutChords } from '../commands.js';
 import { dismissEscape, dismissOutside } from '../dismissal.js';
+import { themeWebPage } from '../theme/web.js';
 import ArticleView from './ArticleView.js';
 import { readingScrollBehavior } from './motion.js';
 import type { ReadingNavigation, ReadingViewProps } from './navigation.js';
@@ -15,7 +16,7 @@ import type { HighlightHover, SelectionBox } from './selection.js';
 
 const noNavigation: ReadingNavigation = { label: 'Article', previous: false, next: false, contents: [] };
 
-export default function WebArticle(props: ReadingViewProps & { toolbar: HTMLDivElement | null; onDocumentUpdate(document: DocumentRecord): void }) {
+export default function WebArticle(props: ReadingViewProps & { themeSite: boolean; toolbar: HTMLDivElement | null; onDocumentUpdate(document: DocumentRecord): void }) {
   const item = props.document;
   const [readerMode, setReaderMode] = useState(() => item.position.articleMode === 'reader' && Boolean(item.readerCopy || item.offlineCopy));
   const [revision, setRevision] = useState(0);
@@ -110,14 +111,14 @@ export default function WebArticle(props: ReadingViewProps & { toolbar: HTMLDivE
     </>, props.toolbar)}
     {readerMode && item.readerCopy ? <ArticleView key={revision} {...props} document={{ ...item, position: { ...item.position, offset: readerOffset.current } }}
       events={{ ...props.events, onPosition: position => { readerOffset.current = position.offset ?? readerOffset.current; props.events.onPosition(position); } }} /> :
-      !readerMode && item.offlineCopy ? <CachedPage key={revision} {...props} offset={webOffset} /> :
+      !readerMode && item.offlineCopy ? <CachedPage key={revision} {...props} themeSite={props.themeSite} offset={webOffset} /> :
       <div className="article-browser"><div className="article-browser-status" role={failed ? 'alert' : 'status'}>
         {failed ? 'The site couldn’t be loaded. Use Reload to try again.' : readerMode ? 'Preparing Reader mode…' : 'Opening page…'}
       </div></div>}
   </div>;
 }
 
-function CachedPage(props: ReadingViewProps & { offset: RefObject<number> }) {
+function CachedPage(props: ReadingViewProps & { themeSite: boolean; offset: RefObject<number> }) {
   const { document: item, offset } = props;
   const mount = useRef<HTMLDivElement>(null);
   const view = useRef<WebviewTag | null>(null);
@@ -202,6 +203,10 @@ function CachedPage(props: ReadingViewProps & { offset: RefObject<number> }) {
       frame.remove();
     };
   }, [item.id, offset]);
+
+  useEffect(() => {
+    if (view.current && ready && props.themeSite) return themeWebPage(view.current, props.colours.palette);
+  }, [ready, props.themeSite, props.colours.palette]);
 
   useEffect(() => {
     if (ready) view.current?.setZoomFactor(props.scale);

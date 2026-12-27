@@ -138,10 +138,14 @@ export interface DocumentDetail {
   threads: Thread[];
 }
 
+export interface ThemeTint { hue: number; strength: number }
+export const defaultTint: ThemeTint = { hue: 145, strength: 35 };
+
 export interface Settings {
   agent: AgentId;
   executables: Partial<Record<AgentId, string>>;
   theme: 'system' | 'light' | 'dark';
+  tint: ThemeTint;
   motion: 'system' | 'full' | 'reduced';
 }
 

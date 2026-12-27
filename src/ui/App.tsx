@@ -1,8 +1,8 @@
 // Connects the library, document workspace, and companion drawer to the local service.
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { BookMarked, Check, Command, FileText, FolderOpen, LibraryBig, Link2, MessageCircle, Search, Settings2, X } from 'lucide-react';
-import { agentNames } from '../shared/model.js';
+import { agentNames, defaultTint } from '../shared/model.js';
 import type { DocumentDetail, DocumentRecord, Highlight, Position, Settings as Config } from '../shared/model.js';
 import { api, detail, errorText, library } from './api.js';
 import { commandDefinitions, commandKeys, useCommandShortcuts } from './commands.js';
@@ -10,6 +10,7 @@ import type { CommandId } from './commands.js';
 import { CommandPalette, DocumentSearch } from './CommandPalette.js';
 import { listenForDismissal } from './dismissal.js';
 import Library from './Library.js';
+import { createPalette, properties } from './theme/palette.js';
 import Modal from './Modal.js';
 import type { Jump, SelectionBox } from './reading/selection.js';
 import type { PassageAction } from './reading/ReadingPane.js';
@@ -30,7 +31,7 @@ function changeView(type: 'book-open' | 'book-close', update: () => void) {
 export default function App() {
   const [recent, setRecent] = useState<DocumentRecord[]>([]);
   const [active, setActive] = useState<DocumentDetail>();
-  const [settings, setSettings] = useState<Config>({ agent: 'codex', theme: 'system', motion: 'system', executables: {} });
+  const [settings, setSettings] = useState<Config>({ agent: 'codex', theme: 'system', tint: defaultTint, motion: 'system', executables: {} });
   const [loading, setLoading] = useState(true);
   const workspace = useReadingWorkspace();
   const { companionOpen: drawer, companionFixed: drawerFixed, focus, resetDocument } = workspace;
@@ -138,13 +139,20 @@ export default function App() {
     else if (action === 'open' || action === 'file') void importFile(path);
   }), [importFile]);
 
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = settings.theme === 'system' ? systemDark : settings.theme === 'dark';
+  const palettes = useMemo(() => ({
+    light: createPalette(settings.tint, false), dark: createPalette(settings.tint, true),
+  }), [settings.tint.hue, settings.tint.strength]);
+
+  useLayoutEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
   useEffect(() => {
     const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
-    const setTheme = () => { document.documentElement.dataset.theme = settings.theme === 'dark' || (settings.theme === 'system' && darkMode.matches) ? 'dark' : 'light'; };
+    const setTheme = () => setSystemDark(darkMode.matches);
     setTheme();
     darkMode.addEventListener('change', setTheme);
     return () => darkMode.removeEventListener('change', setTheme);
-  }, [settings.theme]);
+  }, []);
 
   useLayoutEffect(() => watchMotionPreference(settings.motion), [settings.motion]);
 
@@ -298,13 +306,14 @@ export default function App() {
     const file = event.dataTransfer.files[0];
     if (file) { const path = window.desktop.filePath(file); if (path) void importFile(path); }
   }}>
+    <style>{`:root{${properties(palettes.light)}}:root[data-theme="dark"]{${properties(palettes.dark)}}`}</style>
     {!active && <header className="app-toolbar"><div className="app-brand"><BookMarked size={17} /><span>Reader</span></div>
       <div className="top-navigation"><button className="text-button" onClick={showLibrary}><LibraryBig size={15} /> Library</button><span className="toolbar-divider" /><button className="text-button toolbar-file" onClick={() => { void importFile(); }}><FolderOpen size={15} /><span>Open file</span></button><button className="text-button toolbar-link" onClick={() => setDialog('link')}><Link2 size={15} /><span>Open link</span></button></div>
       <div className="toolbar-end"><button className="icon-button" title="Search documents" aria-keyshortcuts={commandKeys('searchDocuments')} onClick={commandHandlers.searchDocuments}><Search size={17} /></button><button className="icon-button" title="Command palette" aria-keyshortcuts={commandKeys('commandPalette')} onClick={commandHandlers.commandPalette}><Command size={17} /></button><button className="icon-button" title="Settings" onClick={() => setDialog('settings')}><Settings2 size={17} /></button></div>
     </header>}
     {active ? <div className={`reading-workspace${drawer ? ' drawer-is-open' : ''}${drawerFixed ? ' drawer-is-fixed' : ''}`}>
       <Suspense fallback={<div className="reader-message">Opening document…</div>}>
-        <ReaderPane key={active.document.id} detail={active} selection={selection} onDocumentUpdate={updateArticle} onAction={action => { void savePassage(action); }}
+        <ReaderPane palette={dark ? palettes.dark : palettes.light} key={active.document.id} detail={active} selection={selection} onDocumentUpdate={updateArticle} onAction={action => { void savePassage(action); }}
           companionOpen={drawer} contentsOpen={workspace.contentsOpen} headerVisible={workspace.headerVisible} focusMode={workspace.focusMode} modalOpen={Boolean(dialog || attachHighlight || picker)} actions={{
             library: commandHandlers.backToLibrary, openFile: () => { void importFile(); }, openArticle: () => setDialog('link'),
             exportLibrary: () => { void backup(); }, relink: () => { void relink(); }, retain: () => { void retain(); },

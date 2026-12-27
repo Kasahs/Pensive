@@ -2,6 +2,13 @@
 import type { RefObject } from 'react';
 import type { DocumentRecord, Highlight, ReadingLayout } from '../../shared/model.js';
 import type { ReadingEvents } from './selection.js';
+import type { Palette } from '../theme/palette.js';
+
+export interface ReadingColours {
+  palette: Palette;
+  original: boolean;
+  dimImages: boolean;
+}
 
 export interface ContentsEntry { id: string; title: string; depth: number }
 export type PageTurn = -1 | 1;
@@ -23,6 +30,7 @@ export interface ReadingControls {
 }
 
 export interface ReadingViewProps {
+  colours: ReadingColours;
   document: DocumentRecord;
   highlights: Highlight[];
   events: ReadingEvents;

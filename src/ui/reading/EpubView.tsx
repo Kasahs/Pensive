@@ -1,5 +1,5 @@
 // Coordinates paged EPUB chapter surfaces, continuous scrolling and CFI-preserving layout changes.
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import ePub, { EpubCFI, Rendition } from 'epubjs';
 import type { Book, Contents } from 'epubjs';
@@ -8,6 +8,7 @@ import type { Location } from 'epubjs/types/rendition';
 import type Section from 'epubjs/types/section';
 import type { ReadingLayout } from '../../shared/model.js';
 import { documentPath, errorText, openLink } from '../api.js';
+import { colourChapter } from '../theme/epub.js';
 import { handleCommandShortcut } from '../commands.js';
 import { listenForDismissal } from '../dismissal.js';
 import { configureEpubContent, epubLink, epubLinkDestination } from './epubContent.js';
@@ -28,13 +29,6 @@ function chapterEntries(nodes: NavItem[], depth = 0, parent = ''): Chapter[] {
     const id = parent + ':' + index;
     return [{ id, title: node.label.trim() || 'Untitled section', href: node.href, depth }, ...chapterEntries(node.subitems ?? [], depth + 1, id)];
   });
-}
-
-function applyPalette(doc: Document) {
-  const palette = getComputedStyle(window.document.documentElement);
-  for (const token of ['ink', 'paper', 'accent-ink', 'mark']) {
-    doc.documentElement.style.setProperty('--reader-' + token, palette.getPropertyValue('--' + token));
-  }
 }
 
 function resizeToPane(rendition: Rendition, pane: HTMLDivElement, anchor?: string): boolean {
@@ -97,7 +91,7 @@ export default memo(function EpubView(props: ReadingViewProps) {
   </div>;
 });
 
-function EpubRendition({ bytes, location, handledJump, highlights, events, layout, sidebarWidth, scale, controls, onNavigation, navigationBlocked }: ReadingViewProps & {
+function EpubRendition({ bytes, location, handledJump, colours, highlights, events, layout, sidebarWidth, scale, controls, onNavigation, navigationBlocked }: ReadingViewProps & {
   bytes: ArrayBuffer;
   location: RefObject<string | undefined>;
   handledJump: RefObject<number | undefined>;
@@ -109,7 +103,7 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
   const activeLayout = useRef(layout);
   const previousSidebar = useRef(sidebarWidth);
   const sidebarAnchor = useRef<string | undefined>(undefined);
-  const status = useRef({ events, layout, scale, navigationBlocked });
+  const status = useRef({ events, layout, scale, navigationBlocked, colours });
   const views = useRef<Rendition[]>([]);
   const marks = useRef(new Map<string, string>());
   const [problem, setProblem] = useState('');
@@ -118,7 +112,13 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
   const [scrubPosition, setScrubPosition] = useState<number>();
   const scrubbing = useRef(false);
   const seekBook = useRef<(position: number) => void>(undefined);
-  status.current = { events, layout, scale, navigationBlocked };
+  status.current = { events, layout, scale, navigationBlocked, colours };
+
+  useLayoutEffect(() => {
+    for (const frame of host.current?.querySelectorAll('iframe') ?? []) {
+      if (frame.contentDocument) colourChapter(frame.contentDocument, colours);
+    }
+  }, [colours]);
 
   useEffect(() => {
     const element = host.current;
@@ -288,19 +288,16 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
       function configure(rendition: Rendition) {
         rendition.themes.default({
           body: {
-            'font-family': 'Georgia, serif !important', color: 'var(--reader-ink, #25241f) !important',
-            'line-height': '1.65 !important', 'background-color': 'var(--reader-paper, #fffdf8) !important',
+            'font-family': 'Georgia, serif !important',
+            'line-height': '1.65 !important',
           },
           'a[*|href]': {
-            color: 'var(--reader-accent-ink, #204d38) !important',
             'text-decoration-line': 'underline !important', 'text-underline-offset': '.15em',
           },
-          'a[*|href]:focus-visible': { outline: '2px solid var(--reader-accent-ink, #204d38)', 'outline-offset': '2px' },
-          '::selection': { background: 'var(--reader-mark, #f1d382) !important' },
         });
         rendition.themes.fontSize(`${Math.round(initialScale.current * 112)}%`);
         rendition.hooks.content.register((contents: Contents) => {
-          applyPalette(contents.document);
+          colourChapter(contents.document, status.current.colours);
           const frame = contents.window.frameElement;
           if (frame instanceof HTMLIFrameElement) frame.dataset.spineIndex = String(contents.sectionIndex);
           listenForDismissal(contents.document, frame);
@@ -499,11 +496,6 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
       book.destroy();
     }
 
-    const palette = new MutationObserver(() => {
-      for (const frame of element.querySelectorAll('iframe')) if (frame.contentDocument) applyPalette(frame.contentDocument);
-    });
-    palette.observe(window.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-
     // The sidebar reflows with the layout below. Debounce live window resizing
     // and catch a size change that happened while the book was opening.
     const resize = new ResizeObserver(() => {
@@ -522,7 +514,6 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
       scrollingViewport?.removeEventListener('scroll', updateBookPositionSoon);
       cancelAnimationFrame(progressFrame);
       seekBook.current = undefined;
-      palette.disconnect();
       clearTimeout(putDown);
       clearTimeout(save);
       persistPosition();
@@ -569,7 +560,7 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
     for (const mark of highlights) if (mark.anchor.kind === 'epub' && !marks.current.has(mark.id)) {
       const { cfi } = mark.anchor;
       try {
-        for (const view of views.current) view.annotations.highlight(cfi, { id: mark.id }, () => status.current.events.onHighlight(mark.id), 'reader-epub-highlight', { fill: '#e4ac40', 'fill-opacity': '0.32', 'mix-blend-mode': 'multiply' });
+        for (const view of views.current) view.annotations.highlight(cfi, { id: mark.id }, () => status.current.events.onHighlight(mark.id), 'reader-epub-highlight', { fill: 'var(--mark)', 'fill-opacity': '1', 'mix-blend-mode': 'normal' });
         marks.current.set(mark.id, cfi);
       } catch {
         status.current.events.onMissing('Reader could not render a saved EPUB highlight.');

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { articleReaderFormatVersion, articleReaderVersion } from '../shared/model.js';
+import { articleReaderFormatVersion, articleReaderVersion, defaultTint } from '../shared/model.js';
 import type { AgentId, ArticleSnapshot, DocumentDetail, DocumentKind, DocumentRecord, Highlight, Note, Passage, Position, Settings, Thread, Turn } from '../shared/model.js';
 
 export interface Storage { root: string; db: DatabaseSync }
@@ -17,7 +17,7 @@ export interface DocumentRow {
 }
 
 export const schemaVersion = 5;
-export const defaultSettings: Settings = { agent: 'codex', theme: 'system', motion: 'system', executables: {} };
+export const defaultSettings: Settings = { agent: 'codex', theme: 'system', tint: defaultTint, motion: 'system', executables: {} };
 
 export function openStorage(root: string): Storage {
   mkdirSync(join(root, 'blobs'), { recursive: true, mode: 0o700 });

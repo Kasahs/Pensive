@@ -1,4 +1,4 @@
-// Renders PDF pages, outlines, link annotations, and saved highlights in each reading layout.
+// Renders visible PDF pages, keeping text selection, links and annotations independent of colour changes.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist';
@@ -6,6 +6,8 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Highlight, PdfRange, ReadingLayout } from '../../shared/model.js';
 import { documentPath, errorText, openLink, webLink } from '../api.js';
+import { pdfColours } from '../theme/pdf.js';
+import { isBrightPaper } from '../theme/documents.js';
 import { readingScrollBehavior } from './motion.js';
 import type { ContentsEntry, ReadingViewProps } from './navigation.js';
 import { pdfDestinationPage, renderPdfLinks, resolvePdfDestination } from './pdfLinks.js';
@@ -57,7 +59,7 @@ function currentLocation(viewport: HTMLElement | null, page: number): PdfLocatio
   };
 }
 
-export default memo(function PdfView({ document, highlights, events, layout, scale, controls, onNavigation }: ReadingViewProps) {
+export default memo(function PdfView({ document, colours, highlights, events, layout, scale, controls, onNavigation }: ReadingViewProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [problem, setProblem] = useState('');
   const [outline, setOutline] = useState<PdfChapter[]>([]);
@@ -334,7 +336,7 @@ export default memo(function PdfView({ document, highlights, events, layout, sca
   }
 
   function renderPage(number: number, active: boolean) {
-    return <PdfPage key={number} pdf={pdf!} page={number} maxWidth={maxWidth} maxHeight={maxHeight} scale={scale}
+    return <PdfPage key={number} colours={colours} pdf={pdf!} page={number} maxWidth={maxWidth} maxHeight={maxHeight} scale={scale}
       initialAspect={aspect} active={active} highlights={highlights} onHighlight={events.onHighlight} linkActions={linkActions} />;
   }
 
@@ -359,7 +361,8 @@ export default memo(function PdfView({ document, highlights, events, layout, sca
   </div>;
 });
 
-const PdfPage = memo(function PdfPage({ pdf, page, maxWidth, maxHeight, scale, initialAspect, active, highlights, onHighlight, linkActions }: {
+const PdfPage = memo(function PdfPage({ pdf, page, colours, maxWidth, maxHeight, scale, initialAspect, active, highlights, onHighlight, linkActions }: {
+  colours: ReadingViewProps['colours'];
   pdf: PDFDocumentProxy; page: number; maxWidth: number; maxHeight: number; scale: number;
   initialAspect: number; active: boolean; highlights: Highlight[]; onHighlight(id: string): void; linkActions: PdfLinkActions;
 }) {
@@ -370,30 +373,47 @@ const PdfPage = memo(function PdfPage({ pdf, page, maxWidth, maxHeight, scale, i
   const width = Math.floor(Math.min(maxWidth, maxHeight * aspect) * scale);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (!active || !canvas.current || !text.current || !links.current) return;
+    if (!active || !canvas.current) return;
     const abort = new AbortController();
     let rendering: ReturnType<PDFPageProxy['render']> | undefined;
-    let textLayer: TextLayer | undefined;
     const node = canvas.current;
-    const layer = text.current;
-    const linkLayer = links.current;
-    linkLayer.replaceChildren();
+    setError('');
     void pdf.getPage(page).then(async data => {
       if (abort.signal.aborted) return;
       const natural = data.getViewport({ scale: 1 });
       const viewport = data.getViewport({ scale: width / natural.width });
       const density = Math.min(2, devicePixelRatio || 1);
       setAspect(natural.width / natural.height);
+      // A failed optional inspection must never prevent opening the original.
+      const paint = await pdfColours(data, node, colours).catch(() => ({ scan: false }));
+      if (abort.signal.aborted) return;
       node.width = Math.ceil(viewport.width * density);
       node.height = Math.ceil(viewport.height * density);
+      node.style.removeProperty('filter');
+      rendering = data.render({ canvas: node, viewport, ...paint, transform: density === 1 ? undefined : [density, 0, 0, density, 0, 0] });
+      await rendering.promise;
+      if (!abort.signal.aborted && colours.dimImages && paint.scan && isBrightPaper(node)) node.style.filter = 'brightness(.72)';
+    }).catch(problem => { if (!abort.signal.aborted) setError(errorText(problem)); });
+    return () => { abort.abort(); rendering?.cancel(); };
+  }, [pdf, page, width, active, colours]);
+
+  useEffect(() => {
+    if (!active || !text.current || !links.current) return;
+    const abort = new AbortController();
+    let textLayer: TextLayer | undefined;
+    const layer = text.current;
+    const linkLayer = links.current;
+    linkLayer.replaceChildren();
+    void pdf.getPage(page).then(async data => {
+      if (abort.signal.aborted) return;
+      const viewport = data.getViewport({ scale: width / data.getViewport({ scale: 1 }).width });
       layer.style.setProperty('--total-scale-factor', String(viewport.scale));
       layer.replaceChildren();
-      rendering = data.render({ canvas: node, viewport, transform: density === 1 ? undefined : [density, 0, 0, density, 0, 0] });
       textLayer = new TextLayer({ textContentSource: data.streamTextContent(), container: layer, viewport });
       void renderPdfLinks(linkLayer, data, viewport, linkActions, abort.signal).catch(() => undefined);
-      await Promise.all([rendering.promise, textLayer.render()]);
+      await textLayer.render();
     }).catch(problem => { if (!abort.signal.aborted) setError(errorText(problem)); });
-    return () => { abort.abort(); rendering?.cancel(); textLayer?.cancel(); };
+    return () => { abort.abort(); textLayer?.cancel(); };
   }, [pdf, page, width, active, linkActions]);
 
   const places = highlights.flatMap(mark => mark.anchor.kind === 'pdf' ? mark.anchor.pages.filter(range => range.page === page).flatMap(range => range.rectangles.map((rect, index) => ({ rect, index, id: mark.id }))) : []);

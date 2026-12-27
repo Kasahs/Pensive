@@ -57,7 +57,8 @@ test('a relinked book, notes and cached web assets survive a mixed library resto
   assert.equal(saved.readerCopy, false);
 
   const settings = await localJson(service.socket, '/v1/settings');
-  await localJson(service.socket, '/v1/settings', 'PATCH', { ...settings, theme: 'dark', motion: 'full' });
+  const tint = { hue: 243, strength: 73 };
+  await localJson(service.socket, '/v1/settings', 'PATCH', { ...settings, tint, theme: 'dark', motion: 'full' });
   await localJson(service.socket, '/v1/settings', 'PATCH', { agent: settings.agent, theme: 'dark', executables: settings.executables });
   await post('/backup', { destination: archive });
   const restoredRoot = join(directory, 'restored');
@@ -74,6 +75,7 @@ test('a relinked book, notes and cached web assets survive a mixed library resto
     const restoredSettings = await localJson(restored.socket, '/v1/settings');
     assert.equal(restoredSettings.theme, 'dark');
     assert.equal(restoredSettings.motion, 'full');
+    assert.deepEqual(restoredSettings.tint, tint, 'Clients that omit tint preserve the paired palette across backup and restore');
     const range = await localRequest(restored.socket, `/v1/documents/${document.id}/file`, 'GET', undefined, { Range: 'bytes=0-7' });
     assert.equal(range.statusCode, 206);
     const chunks = [];

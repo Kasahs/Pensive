@@ -1,10 +1,11 @@
 // Edits local preferences, tests agent executables, and manages headless device pairing.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Circle, FolderOpen, Monitor, ShieldCheck, X } from 'lucide-react';
 import { agentNames } from '../shared/model.js';
 import type { AgentId, AgentStatus, Settings as Config } from '../shared/model.js';
 import { api, errorText } from './api.js';
 import Modal from './Modal.js';
+import ThemePicker from './theme/ThemePicker.js';
 
 interface Device { id: string; name: string; expiresAt: number }
 
@@ -22,10 +23,25 @@ export default function Settings({ settings, onChange, onClose }: { settings: Co
   }
   useEffect(() => { void refresh().catch(failure => setError(errorText(failure))); }, []);
 
-  async function save(config: Config) {
+  // Settings is a complete record. Order quick keyboard edits and appearance
+  // switches so an older response can never replace a more recent choice.
+  const queue = useRef(Promise.resolve());
+  const saved = useRef(settings);
+  const version = useRef(0);
+  function save(config: Config) {
+    const change = ++version.current;
     setError('');
-    try { onChange(await api<Config>('/settings', 'PATCH', config)); await refresh(); }
-    catch (failure) { setError(errorText(failure)); }
+    onChange(config);
+    queue.current = queue.current.then(async () => {
+      const pathsChanged = (['codex', 'grok'] as const).some(id => config.executables[id] !== saved.current.executables[id]);
+      try { saved.current = await api<Config>('/settings', 'PATCH', config); }
+      catch (failure) {
+        if (change === version.current) { onChange(saved.current); setError(errorText(failure)); }
+        return;
+      }
+      if (pathsChanged) await refresh().catch(failure => setError(errorText(failure)));
+    });
+    return queue.current;
   }
 
   async function setPath(agent: AgentId) {
@@ -47,6 +63,7 @@ export default function Settings({ settings, onChange, onClose }: { settings: Co
       <header><div><h2>Settings</h2><p>Reader on this Mac</p></div><button className="icon-button" title="Close settings" onClick={onClose}><X size={18} /></button></header>
       {error && <div className="panel-error" role="alert">{error}</div>}
       <div className="setting-line"><span><Monitor size={17} /> Appearance</span><select aria-label="Appearance" autoFocus value={settings.theme} onChange={event => { void save({ ...settings, theme: event.target.value as Config['theme'] }); }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <ThemePicker tint={settings.tint} onChange={tint => { void save({ ...settings, tint }); }} />
       <div className="setting-line"><label htmlFor="motion">Animations</label><select id="motion" value={settings.motion} onChange={event => { void save({ ...settings, motion: event.target.value as Config['motion'] }); }}><option value="system">System</option><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select></div>
       <div className="setting-line"><label htmlFor="default-agent">Default agent</label><select id="default-agent" value={settings.agent} onChange={event => { void save({ ...settings, agent: event.target.value as AgentId }); }}><option value="codex">Codex</option><option value="grok">Grok Build</option></select></div>
       <h3>Local agents</h3>

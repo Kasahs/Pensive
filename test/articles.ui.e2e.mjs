@@ -114,6 +114,14 @@ test('a web article is cached on first open and only Reload fetches a new copy',
   assert.equal(await reader.getAttribute('aria-pressed'), 'false');
   await expectPage(expected);
   assert.deepEqual(await guest('[typeof window.desktop, typeof require]'), ['undefined', 'undefined']);
+  const appearance = page.getByRole('button', { name: 'Reading options' });
+  await appearance.press('Enter');
+  const toggle = page.getByRole('button', { name: 'Theme web page' });
+  await toggle.click();
+  await waitFor(async () => (await guest(original)).background !== expected.background);
+  await toggle.click();
+  assert.deepEqual(await waitFor(async () => { const state = await guest(original); return state.background === expected.background && state; }), expected);
+  await appearance.press('Enter');
   assert.equal((await page.evaluate(() => fetch('/v1/library').then(r => r.json())))[0].offlineCopy, true);
   assert.ok(requests.includes('/lazy.svg'), 'The first cache included a below-the-fold image');
   assert.ok(requests.includes('/custom.svg'), 'Custom lazy-loader images are cached as well');
