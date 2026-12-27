@@ -18,7 +18,7 @@ import type { ContentsEntry, PageTurn, ReadingViewProps } from './navigation.js'
 import { containsPoint, nearby, selectionBox } from './selection.js';
 
 type Chapter = ContentsEntry & { href: string };
-type EpubNavigation = 'next' | 'previous' | 'jump' | 'reflow';
+type EpubNavigation = 'next' | 'previous' | 'jump' | 'reflow' | 'sidebar';
 type EpubUpdate = (rendition: Rendition, open: (target: string) => Promise<void>) => void | Promise<void>;
 type ScheduleUpdate = (navigation: EpubNavigation, update: EpubUpdate, failure?: string) => Promise<void>;
 type TransitionPane = HTMLDivElement & { startViewTransition?: (options: StartViewTransitionOptions) => ViewTransition };
@@ -37,10 +37,13 @@ function applyPalette(doc: Document) {
   }
 }
 
-function resizeToPane(rendition: Rendition, pane: HTMLDivElement): boolean {
+function resizeToPane(rendition: Rendition, pane: HTMLDivElement, anchor?: string): boolean {
   const { clientWidth: width, clientHeight: height } = pane;
   if (!width || !height || (rendition.settings.width === width && rendition.settings.height === height)) return false;
-  rendition.resize(width, height);
+  // epub.js forwards this optional CFI through its resize event to display().
+  // Its bundled declaration only includes the first two arguments.
+  const view = rendition as Rendition & { resize(width: number, height: number, cfi?: string): void };
+  view.resize(width, height, anchor);
   return true;
 }
 
@@ -94,7 +97,7 @@ export default memo(function EpubView(props: ReadingViewProps) {
   </div>;
 });
 
-function EpubRendition({ bytes, location, handledJump, highlights, events, layout, scale, controls, onNavigation, navigationBlocked }: ReadingViewProps & {
+function EpubRendition({ bytes, location, handledJump, highlights, events, layout, sidebarWidth, scale, controls, onNavigation, navigationBlocked }: ReadingViewProps & {
   bytes: ArrayBuffer;
   location: RefObject<string | undefined>;
   handledJump: RefObject<number | undefined>;
@@ -104,6 +107,8 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
   const scheduleUpdate = useRef<ScheduleUpdate | undefined>(undefined);
   const initialScale = useRef(scale);
   const activeLayout = useRef(layout);
+  const previousSidebar = useRef(sidebarWidth);
+  const sidebarAnchor = useRef<string | undefined>(undefined);
   const status = useRef({ events, layout, scale, navigationBlocked });
   const views = useRef<Rendition[]>([]);
   const marks = useRef(new Map<string, string>());
@@ -191,11 +196,16 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
 
     const schedule: ScheduleUpdate = (navigation, update, failure) => {
       if (navigation === 'jump') queuedTurn = undefined;
+      // A reversal or a page command can cut the fade short. Wait for the
+      // replacement iframe before releasing its previous paint.
+      const running = transition;
+      if (running?.types.has('epub-sidebar')) void running.ready.then(() => running.skipTransition(), () => {});
       work = work.then(async () => {
         const rendition = renderer;
         if (!rendition || abort.signal.aborted) return;
         const commit = async () => {
           if (abort.signal.aborted) return;
+          if (navigation !== 'sidebar') sidebarAnchor.current = undefined;
           await update(rendition, target => paged ? paged.open(target) : displayTarget(rendition, element, target));
           // Resizing can enqueue a display. Let it finish and report its location before the next update.
           if (renderer !== rendition) return;
@@ -203,20 +213,28 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
           if (!abort.signal.aborted && window.document.visibilityState === 'visible') {
             await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
           }
-          if (!abort.signal.aborted && navigation === 'reflow') paged?.refresh(initialScale.current);
+          if (!abort.signal.aborted && (navigation === 'reflow' || navigation === 'sidebar')) paged?.refresh(initialScale.current);
         };
 
         // Paged navigation swaps live surfaces. Only a layout change needs a snapshot.
-        if (paged && navigation !== 'reflow') {
+        if (paged && navigation !== 'sidebar' && navigation !== 'reflow') {
           await commit();
           return;
         }
-        const pane = element as TransitionPane;
-        if (!pane.startViewTransition || window.document.visibilityState !== 'visible') {
+        // Capture the whole viewport for a sidebar change. The sheet has
+        // already narrowed or widened, so a sheet snapshot would crop the old columns.
+        const sidebar = navigation === 'sidebar';
+        const pane = (sidebar ? element.parentElement : element) as TransitionPane | null;
+        if (!pane?.startViewTransition || window.document.visibilityState !== 'visible') {
           await commit();
           return;
         }
-        transition = pane.startViewTransition({ types: ['epub-page-swap'], update: commit });
+
+        // Resize, continuous jumps and fixed-layout publications use the
+        // original capture path. Only the sidebar dims the text.
+        const fade = sidebar && window.document.documentElement.dataset.motion === 'full';
+        transition = pane.startViewTransition({ types: [fade ? 'epub-sidebar' : 'epub-page-swap'], update: commit });
+        // Reversing the drawer or leaving the document can skip the capture before ready.
         void transition.ready.catch(() => {});
         try { await transition.finished; }
         finally { transition = undefined; }
@@ -353,6 +371,13 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
             chapterPage = { page: 1, total: Math.max(1, Math.ceil(frame.clientHeight / viewport.clientHeight)) };
           }
         }
+        // Pagination rounds a target down to the start of a spread. Saving that
+        // earlier word on every toggle would walk the reader backwards through
+        // the book. Keep the original anchor only while it is still on screen.
+        const anchor = sidebarAnchor.current;
+        if (anchor && end?.cfi && rendition.epubcfi.compare(start.cfi, anchor) <= 0 && rendition.epubcfi.compare(anchor, end.cfi) <= 0) {
+          cfi = anchor;
+        } else sidebarAnchor.current = undefined;
         lastRelocated = cfi;
         location.current = cfi;
         const chapter = chapterAt(href);
@@ -479,7 +504,8 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
     });
     palette.observe(window.document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-    // The pane size is the only resize source. Repaginate after it stops moving.
+    // The sidebar reflows with the layout below. Debounce live window resizing
+    // and catch a size change that happened while the book was opening.
     const resize = new ResizeObserver(() => {
       clearTimeout(putDown);
       putDown = window.setTimeout(() => {
@@ -511,8 +537,12 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
 
   useEffect(() => {
     const element = host.current;
-    if (!ready || !element || (activeLayout.current === layout && initialScale.current === scale)) return;
-    void scheduleUpdate.current?.('reflow', async rendition => {
+    if (!ready || !element) return;
+    const sidebar = previousSidebar.current !== sidebarWidth;
+    previousSidebar.current = sidebarWidth;
+    const needsLayout = activeLayout.current !== layout || initialScale.current !== scale;
+    if (!needsLayout && (!sidebar || current.current?.settings.width === element.clientWidth)) return;
+    void scheduleUpdate.current?.(sidebar ? 'sidebar' : 'reflow', async rendition => {
       if (activeLayout.current !== layout) {
         activeLayout.current = layout;
         rendition.spread(layout === 'spread' ? 'both' : 'none', 1);
@@ -522,11 +552,12 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
         rendition.themes.fontSize(`${Math.round(scale * 112)}%`);
       }
       // Resizing already redisplays the reported CFI. Only request one redraw.
-      if (resizeToPane(rendition, element) || layout === 'scroll') return;
+      if (sidebar && layout !== 'scroll') sidebarAnchor.current ??= rendition.location?.start?.cfi;
+      if (resizeToPane(rendition, element, sidebarAnchor.current) || !needsLayout || layout === 'scroll') return;
       rendition.clear();
       await rendition.display(location.current);
     });
-  }, [layout, location, ready, scale]);
+  }, [layout, location, ready, scale, sidebarWidth]);
 
   useEffect(() => {
     if (!ready) return;

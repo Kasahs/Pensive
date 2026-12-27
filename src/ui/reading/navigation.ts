@@ -1,4 +1,4 @@
-// Defines the navigation contract shared by the reading controls and the three formats.
+// Defines the shared reading layout, navigation and format controls.
 import type { RefObject } from 'react';
 import type { DocumentRecord, Highlight, ReadingLayout } from '../../shared/model.js';
 import type { ReadingEvents } from './selection.js';
@@ -27,6 +27,7 @@ export interface ReadingViewProps {
   highlights: Highlight[];
   events: ReadingEvents;
   layout: ReadingLayout;
+  sidebarWidth: number;
   scale: number;
   controls: RefObject<ReadingControls | null>;
   onNavigation(navigation: ReadingNavigation): void;

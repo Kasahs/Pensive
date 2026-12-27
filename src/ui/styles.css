@@ -1,4 +1,4 @@
-/* Defines Reader’s macOS layout, reading typography, and shared tokens for its UI surfaces. */
+/* Defines Reader’s macOS layout, reader paint boundaries, panel motion, typography and shared theme surfaces. */
 @import "tailwindcss";
 @source "../../node_modules/streamdown/dist";
 @theme inline {
@@ -174,7 +174,9 @@ button.primary {
   --reader-title-height: 54px;
   --reader-inset-top: 65px;
   --reader-inset-bottom: 57px;
-  --fixed-drawer-width: min(var(--drawer), 50%);
+  --fixed-drawer-width: min(var(--drawer), 50vw);
+  --panel-ease: cubic-bezier(.32, .06, .3, 1);
+  --reading-width: 100vw;
   min-height: 0;
   flex: 1;
   position: relative;
@@ -182,20 +184,30 @@ button.primary {
   display: flex;
   padding-right: 0;
   background: radial-gradient(ellipse at 100% 78%, color-mix(in srgb, var(--accent-soft) 73%, transparent), transparent 51%), var(--paper);
-  transition: padding-right var(--motion-panel) var(--motion-ease);
+  transition: padding-right var(--motion-panel) var(--panel-ease);
 }
-/* Reserve the drawer's width with the same timing as its slide. */
-.reading-workspace.drawer-is-fixed.drawer-is-open { padding-right: var(--fixed-drawer-width); }
+/* The pane tracks the drawer. Use a separate destination width for pagination. */
+.reading-workspace.drawer-is-fixed.drawer-is-open {
+  --reading-width: calc(100vw - var(--fixed-drawer-width));
+  padding-right: var(--fixed-drawer-width);
+}
 .reading-pane {
   --reader-matte: var(--paper);
   --reader-float: color-mix(in srgb, var(--surface) 82%, transparent);
   position: relative;
   isolation: isolate;
   min-width: 0;
+  overflow: clip;
   display: flex;
   flex: 1;
   flex-direction: column;
   background: var(--reader-matte);
+}
+.reading-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 .reading-pane[data-format="pdf"] { --reader-matte: color-mix(in srgb, var(--paper) 65%, var(--backdrop)); }
 .reading-titlebar {
@@ -209,7 +221,7 @@ button.primary {
   padding: 0 16px 0 89px;
   background: transparent;
   user-select: none;
-  transition: right var(--motion-panel) var(--motion-ease);
+  transition: right var(--motion-panel) var(--panel-ease);
 }
 .reading-titlebar[aria-hidden="true"] { visibility: hidden; pointer-events: none; }
 /* The floating companion overlays the document, but the toolbar must stay beside it. */
@@ -424,10 +436,34 @@ button.primary {
 .pdf-link-overlay a:is(:hover, :focus-visible) { background: #39766225; outline: 1px solid #397662; outline-offset: 0; }
 .pdf-scroll:has(.pdf-text-layer:active) .pdf-link-overlay a { pointer-events: none; }
 .pdf-failure { color: #842f22; position: absolute; padding: 15px; inset: 35px 0 auto; }
-.pdf-mark { position: absolute; background: #eab34371; mix-blend-mode: multiply; border: 0; padding: 0; pointer-events: none; }
-.epub-scroll { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: var(--reader-inset-top) clamp(21px, 4vw, 62px) var(--reader-inset-bottom); position: relative; overflow: hidden; }
-.epub-sheet { position: relative; isolation: isolate; flex: 1; min-height: 0; width: min(100%, 760px); margin: 0 auto; overflow: clip; }
-.reading-pane[data-layout="spread"] .epub-sheet { width: min(100%, 1250px); }
+.pdf-mark { position: absolute; background: var(--mark); border: 0; padding: 0; pointer-events: none; }
+/* Move the book's outer margin with the companion. A constant capture area lets
+   the old columns extend past the narrower sheet while epub.js replaces them. */
+.reading-pane[data-format="epub"] .reading-surface { align-self: flex-start; width: var(--reading-width); }
+.epub-scroll {
+  --page-width: 760px;
+  --gutters: clamp(42px, 8vw, 124px);
+  --sheet-width: min(var(--page-width), var(--reading-width) - var(--gutters));
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  margin-left: calc((var(--reading-width) - var(--sheet-width)) / 2);
+  transition: margin-left var(--motion-panel) var(--panel-ease);
+  width: 100vw;
+  flex: 1;
+  min-height: 0;
+  padding-block: var(--reader-inset-top) var(--reader-inset-bottom);
+  overflow: clip;
+}
+.epub-sheet {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: var(--sheet-width);
+}
+.reading-pane[data-layout="spread"] .epub-scroll { --page-width: 1250px; }
 .epub-sheet:empty { visibility: hidden; }
 .epub-stage { position: absolute; inset: 0; }
 /* Keep layout and scroll offsets live. The active stage changes in one paint. */
@@ -435,7 +471,7 @@ button.primary {
 .epub-scroll > .reader-message { position: absolute; inset: 0 auto auto 50%; translate: -50% 0; white-space: nowrap; }
 /* The chapter iframe spans many pages. Bound transition snapshots to the visible
    viewport so Chromium doesn't stretch the outgoing page across offscreen columns. */
-.epub-container { scrollbar-width: thin; overflow-anchor: none; contain: paint; }
+.epub-container { flex: none; scrollbar-width: thin; overflow-anchor: none; contain: paint; }
 .reading-pane[data-layout="scroll"] .epub-scroll { padding-block: 0; }
 .reading-pane[data-layout="scroll"] .epub-container { scrollbar-width: none; scroll-padding-block: var(--reader-inset-top) var(--reader-inset-bottom); }
 /* Let the book scroll behind the floating controls, with clearance at both ends. */
@@ -468,7 +504,7 @@ button.primary {
   translate: calc(100% + 28px) 0;
   visibility: hidden;
   pointer-events: none;
-  transition: translate var(--motion-panel) var(--motion-ease), inset var(--motion-panel) var(--motion-ease), width var(--motion-panel) var(--motion-ease), visibility 0s var(--motion-panel);
+  transition: translate var(--motion-panel) var(--panel-ease), inset var(--motion-panel) var(--panel-ease), width var(--motion-panel) var(--panel-ease), visibility 0s var(--motion-panel);
 }
 .drawer-is-fixed .drawer-frame { inset: 0 0 0 auto; width: var(--fixed-drawer-width); translate: 100% 0; }
 .drawer-is-open .drawer-frame { translate: 0 0; visibility: visible; pointer-events: auto; transition-delay: 0s; }
@@ -476,7 +512,7 @@ button.primary {
   display: flex; flex-direction: column; min-height: 0; height: 100%; width: 100%;
   border: 1px solid var(--glass-edge); border-radius: 19px; background: var(--glass-fill);
   backdrop-filter: blur(22px); box-shadow: var(--glass-shadow); overflow: hidden;
-  transition: border-radius var(--motion-panel) var(--motion-ease), border-color var(--motion-panel) var(--motion-ease), background-color var(--motion-panel) var(--motion-ease), box-shadow var(--motion-panel) var(--motion-ease);
+  transition: border-radius var(--motion-panel) var(--panel-ease), border-color var(--motion-panel) var(--panel-ease), background-color var(--motion-panel) var(--panel-ease), box-shadow var(--motion-panel) var(--panel-ease);
 }
 .drawer-is-fixed .assistant-panel { border-radius: 0; border-color: transparent transparent transparent var(--border); background: var(--surface); box-shadow: none; }
 .panel-heading { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 9px; align-items: center; padding: 14px 13px 12px; }
@@ -672,10 +708,29 @@ button.passage-location { --button-fg: var(--accent-ink); text-align: left; }
 .selection-tools, .chat-highlight-popover, .modal[open] { animation: floating-arrive var(--motion-quick) var(--motion-ease) both; }
 @keyframes floating-arrive { from { opacity: 0; translate: 0 6px; } }
 ::view-transition { pointer-events: none; }
+/* Dim the outgoing columns, then switch at the midpoint without superimposing text. */
+.epub-scroll:active-view-transition-type(epub-sidebar)::view-transition-group(root) { animation: none; }
+.epub-scroll:active-view-transition-type(epub-sidebar)::view-transition-old(root),
+.epub-scroll:active-view-transition-type(epub-sidebar)::view-transition-new(root) {
+  object-fit: none;
+  object-position: left top;
+  animation: leave-columns var(--motion-quick) linear both;
+}
+.epub-scroll:active-view-transition-type(epub-sidebar)::view-transition-new(root) { animation-name: enter-columns; }
+@keyframes leave-columns {
+  from { opacity: 1; }
+  49% { opacity: .6; animation-timing-function: step-end; }
+  50%, to { opacity: 0; }
+}
+@keyframes enter-columns {
+  from { opacity: 0; animation-timing-function: step-end; }
+  50% { opacity: .6; }
+  to { opacity: 1; }
+}
 /* Hold the last painted page while the next renders. The handoff has no moving or blended layers. */
-.epub-sheet:active-view-transition-type(epub-page-swap)::view-transition-group(*) { animation: none; }
-.epub-sheet:active-view-transition-type(epub-page-swap)::view-transition-old(*) { animation: none; opacity: 0; }
-.epub-sheet:active-view-transition-type(epub-page-swap)::view-transition-new(*) { animation: none; opacity: 1; mix-blend-mode: normal; }
+:is(.epub-sheet, .epub-scroll):active-view-transition-type(epub-page-swap)::view-transition-group(*) { animation: none; }
+:is(.epub-sheet, .epub-scroll):active-view-transition-type(epub-page-swap)::view-transition-old(*) { animation: none; opacity: 0; }
+:is(.epub-sheet, .epub-scroll):active-view-transition-type(epub-page-swap)::view-transition-new(*) { animation: none; opacity: 1; mix-blend-mode: normal; }
 :root:active-view-transition-type(book-open)::view-transition-old(root) { animation: library-leave 270ms ease both; }
 :root:active-view-transition-type(book-open)::view-transition-new(root) { animation: book-arrive 340ms var(--motion-ease) both; }
 :root:active-view-transition-type(book-close)::view-transition-old(root) { animation: book-leave 270ms cubic-bezier(.35, 0, .6, 1) both; }
@@ -684,6 +739,6 @@ button.passage-location { --button-fg: var(--accent-ink); text-align: left; }
 @keyframes book-arrive { from { opacity: 0; transform: scale(.99) translateY(15px); } }
 @keyframes book-leave { to { opacity: 0; transform: scale(.992) translateY(12px); } }
 @keyframes library-arrive { from { opacity: 0; transform: scale(.985) translateY(-7px); } }
-:root[data-motion="reduced"] :is(.reading-workspace, .drawer-frame, .assistant-panel, .reading-titlebar, .reader-control-group, .reader-title, .reader-popover, .reader-contents, .reader-navigator, .recent-row, .sample-card) { transition: none; }
+:root[data-motion="reduced"] :is(.reading-workspace, .drawer-frame, .assistant-panel, .reading-titlebar, .epub-scroll, .reader-control-group, .reader-title, .reader-popover, .reader-contents, .reader-navigator, .recent-row, .sample-card) { transition: none; }
 :root[data-motion="reduced"] :is(.recent-row, .sample-card):active { scale: 1; }
 :root[data-motion="reduced"] :is(.reader-loading, .waiting-reply span, .article-reload[aria-busy="true"] svg, .selection-tools, .chat-highlight-popover, .modal[open]) { animation: none; }

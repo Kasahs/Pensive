@@ -1,4 +1,4 @@
-// Hosts the reader, its discreet controls, the contents drawer, and passage actions.
+// Centers the document at its target width inside the moving reader and hosts its controls.
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, Command, Ellipsis, FileText, FileWarning, FolderOpen, Highlighter, Link2, ListTree, Maximize2, MessageCircle, MessageSquarePlus, Minus, NotebookPen, PanelRight, PanelTop, Plus, Rows3, Search, Settings2, X } from 'lucide-react';
@@ -58,12 +58,13 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   const [navigation, setNavigation] = useState<ReadingNavigation>();
   const [menu, setMenu] = useState<'appearance' | 'actions'>();
   const [fitsSpread, setFitsSpread] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(0);
   const [hover, setHover] = useState<HighlightHover | null>(null);
   const [articleToolbar, setArticleToolbar] = useState<HTMLDivElement | null>(null);
   const onHighlightHover = useCallback((next: HighlightHover | null) => {
     setHover(previous => previous?.id === next?.id ? previous : next);
   }, []);
-  const pane = useRef<HTMLElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const controls = useRef<ReadingControls | null>(null);
   const contentsOpened = useRef(false);
   const contentsButton = useRef<HTMLButtonElement>(null);
@@ -82,19 +83,25 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   useDismissible(Boolean(selection), selectionPanel, () => {
     window.getSelection()?.removeAllRanges();
     controls.current?.clearSelection?.();
-    for (const frame of pane.current?.querySelectorAll<HTMLIFrameElement>('.epub-sheet iframe') ?? []) frame.contentDocument?.getSelection()?.removeAllRanges();
+    for (const frame of surface.current?.querySelectorAll<HTMLIFrameElement>('.epub-sheet iframe') ?? []) frame.contentDocument?.getSelection()?.removeAllRanges();
     events.onSelection(null);
   });
 
   useLayoutEffect(() => {
-    const surface = pane.current;
-    if (!surface) return;
-    const update = () => setFitsSpread(surface.clientWidth >= 680);
+    const element = surface.current;
+    if (!element) return;
+    // Report the reserved width and spread fallback in the same render. A format
+    // should never lay out two columns at a width already meant for one.
+    const update = () => {
+      const width = element.clientWidth;
+      setFitsSpread(width >= 680);
+      if (document.kind === 'epub') setSidebarWidth(window.innerWidth - width);
+    };
     update();
     const observer = new ResizeObserver(update);
-    observer.observe(surface);
+    observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [document.kind]);
 
   useLayoutEffect(() => {
     if (!headerVisible || modalOpen) setMenu(undefined);
@@ -139,9 +146,9 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
   }, [contentsOpen, currentEntry, currentPage, outline.length, pageCount]);
 
   const hoveredHighlight = !selection && !blocked && hover ? highlights.find(mark => mark.id === hover.id) : undefined;
-  const viewProps = { document, highlights, events: { ...events, onHighlightHover }, layout, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
+  const viewProps = { document, highlights, events: { ...events, onHighlightHover }, layout, sidebarWidth, scale, controls, onNavigation: setNavigation, navigationBlocked: blocked };
   const selectionInset = Math.min(186, window.innerWidth / 2);
-  return <section className="reading-pane" aria-label="Reading pane" ref={pane} data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}
+  return <section className="reading-pane" aria-label="Reading pane" data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}
     onPointerLeave={() => setHover(null)} onScrollCapture={() => setHover(null)}>
     <header className="reading-titlebar" aria-hidden={!headerVisible} inert={!headerVisible}>
       <div className="reader-control-group reader-control-start" role="group" aria-label="Reader navigation">
@@ -195,10 +202,12 @@ export default function ReadingPane({ detail, events, selection, onAction, onDoc
         <button onClick={actions.settings}><Settings2 size={15} /> Settings</button>
       </div>
     </header>
-    {!document.available ? <div className="reader-message missing-file"><FileWarning size={26} /><h2>Locate the original file</h2><p>Relink an exact copy to restore its pages and highlights.</p><button className="button primary" onClick={actions.relink}>Relink file</button></div> :
-      <Suspense fallback={<div className="reader-message">Opening document…</div>}>
-        {webArticle ? <WebArticle {...viewProps} toolbar={articleToolbar} onDocumentUpdate={onDocumentUpdate} /> : <Surface {...viewProps} />}
-      </Suspense>}
+    <div className="reading-surface" ref={surface}>
+      {!document.available ? <div className="reader-message missing-file"><FileWarning size={26} /><h2>Locate the original file</h2><p>Relink an exact copy to restore its pages and highlights.</p><button className="button primary" onClick={actions.relink}>Relink file</button></div> :
+        <Suspense fallback={<div className="reader-message">Opening document…</div>}>
+          {webArticle ? <WebArticle {...viewProps} toolbar={articleToolbar} onDocumentUpdate={onDocumentUpdate} /> : <Surface {...viewProps} />}
+        </Suspense>}
+    </div>
     <aside id="reader-contents" className="reader-contents" ref={contentsPanel} aria-label="Contents" aria-hidden={!contentsOpen} inert={!contentsOpen}>
       <header><h2>Contents</h2><button className="icon-button" title="Close contents" aria-label="Close contents" onClick={() => { actions.closeContents(); if (headerVisible) contentsButton.current?.focus(); }}><X size={17} /></button></header>
       {(contentsOpen || contentsOpened.current) && <nav aria-label="Document contents">

@@ -208,11 +208,29 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
 
   await layout(page, 'Two columns');
   await page.locator('.reader-location').filter({ hasText: '1–2 /' }).waitFor();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.reader-location')?.textContent.includes('3–4 /'));
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.reader-location')?.textContent.includes('5–6 /'));
+  const originalSpread = await page.locator('.reader-location').textContent();
   await pane.getByRole('button', { name: 'Show reading companion' }).click();
   const fixed = page.getByRole('button', { name: 'Fixed sidebar' });
   const width = await pane.evaluate(node => node.clientWidth);
   for (const pinned of [true, false]) {
     await fixed.click();
+    // The live iframe can have correct dimensions even when Chromium scales
+    // its snapshot. Check both paints before the panel reaches its endpoint.
+    await page.waitForFunction(() => {
+      const viewport = document.querySelector('.epub-scroll');
+      const sheet = viewport.querySelector('.epub-sheet');
+      const book = sheet.querySelector('.epub-stage:not([inert]) .epub-container');
+      return viewport.matches(':active-view-transition-type(epub-sidebar)') &&
+        document.querySelector('.reading-workspace').getAnimations().length > 0 &&
+        book?.clientWidth === sheet.clientWidth && ['old', 'new'].every(part => {
+          const paint = getComputedStyle(viewport, `::view-transition-${part}(root)`);
+          return paint.objectFit === 'none' && parseFloat(paint.width) === window.innerWidth;
+        });
+    });
     await page.waitForFunction(({ width, pinned }) => {
       const pane = document.querySelector('.reading-pane');
       const sheet = pane.querySelector('.epub-sheet');
@@ -221,6 +239,7 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
         !pane.parentElement.getAnimations().length && sheet.clientWidth === sheet.querySelector('.epub-stage:not([inert]) .epub-container')?.clientWidth;
     }, { width, pinned });
   }
+  assert.equal(await page.locator('.reader-location').textContent(), originalSpread);
   await page.locator('.drawer-frame').getByTitle('Hide reading companion').click();
 
   await layout(page, 'Free scrolling');
