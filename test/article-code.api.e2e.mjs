@@ -76,7 +76,8 @@ test('Reader preserves code source and language across different publisher widge
   assert.equal(doc.querySelectorAll('script, button').length, 0);
   assert.doesNotMatch(doc.body.textContent, /Copy to clipboard|Open code in new window|SPONSORED CODE|EnlighterJS 3 Syntax Highlighter/);
   const ordered = [...doc.querySelectorAll('p, pre')].map(node => node.textContent.trim());
-  assert.ok(ordered.indexOf('First example.') < ordered.indexOf(cpp.trim()));
+  const first = ordered.indexOf('First example.');
+  assert.ok(first >= 0 && first < ordered.indexOf(cpp.trim()));
   assert.ok(ordered.indexOf(python.trim()) < ordered.indexOf('Third example.'));
   dom.window.close();
 });

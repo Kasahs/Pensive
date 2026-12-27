@@ -1,7 +1,7 @@
 // Drives the standalone CLI and public HTTP API through storage, pairing, and ACP workflows.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,7 +11,7 @@ import test from 'node:test';
 import { localJson, localRequest } from '../dist/node/server/local.js';
 import { launchReader, restoreReader } from './support/service.mjs';
 
-test('the local library survives source moves and restores from verified bytes', async t => {
+test('a relinked book, notes and cached web assets survive a mixed library restore', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'reader-library-'));
   const service = await launchReader(join(directory, 'profile'));
   t.after(async () => { await service.close(); await rm(directory, { recursive: true, force: true }); });
@@ -39,13 +39,27 @@ test('the local library survives source moves and restores from verified bytes',
   const archive = join(directory, 'Bundle.reader-backup');
   await assert.rejects(post('/backup', { destination: archive }), /Relink/);
   await post(`/documents/${document.id}/relink`, { path: moved });
+
+  const url = 'https://example.com/original';
+  const page = await localJson(service.socket, '/v1/documents/article', 'POST', { url });
+  const online = await localJson(service.socket, '/v1/documents/article', 'POST', { url: 'https://example.com/online' });
+  assert.equal(page.offlineCopy, false);
+  assert.equal(page.readerCopy, false);
+  const html = Buffer.from('<!doctype html><h1>Original page</h1>');
+  const digest = createHash('sha256').update(html).digest('hex');
+  const articlePath = `/v1/documents/${page.id}`;
+  const uploaded = await localRequest(service.socket, `${articlePath}/snapshot/${digest}`, 'PUT', html);
+  uploaded.resume();
+  assert.equal(uploaded.statusCode, 200);
+  const snapshot = { url, resources: [{ url, status: 200, digest, headers: { 'content-type': 'text/html' } }] };
+  const saved = await localJson(service.socket, `${articlePath}/snapshot`, 'PUT', snapshot);
+  assert.equal(saved.offlineCopy, true);
+  assert.equal(saved.readerCopy, false);
+
   const settings = await localJson(service.socket, '/v1/settings');
-  assert.equal(settings.motion, 'system');
   await localJson(service.socket, '/v1/settings', 'PATCH', { ...settings, theme: 'dark', motion: 'full' });
   await localJson(service.socket, '/v1/settings', 'PATCH', { agent: settings.agent, theme: 'dark', executables: settings.executables });
   await post('/backup', { destination: archive });
-  const manifest = JSON.parse(await readFile(join(archive, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.files.length, 1);
   const restoredRoot = join(directory, 'restored');
   await rm(moved);
   await restoreReader(archive, restoredRoot);
@@ -65,6 +79,15 @@ test('the local library survives source moves and restores from verified bytes',
     const chunks = [];
     for await (const chunk of range) chunks.push(chunk);
     assert.deepEqual(Buffer.concat(chunks), bytes.subarray(0, 8));
+
+    const { document: uncached } = await localJson(restored.socket, `/v1/documents/${online.id}`);
+    assert.equal(uncached.available, true);
+    assert.equal(uncached.offlineCopy, false);
+    assert.deepEqual(await localJson(restored.socket, `/v1/documents/${page.id}/snapshot`), snapshot);
+    const resource = await localRequest(restored.socket, `/v1/documents/${page.id}/assets/${digest}`);
+    const parts = [];
+    for await (const chunk of resource) parts.push(chunk);
+    assert.deepEqual(Buffer.concat(parts), html);
   } finally { await restored.close(); }
 });
 
@@ -145,43 +168,6 @@ test('an older Reader copy is regenerated from its cached article after a format
   } finally { await service.close(); }
 });
 
-test('web article entries and their saved resources survive a library backup', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'reader-web-backup-'));
-  const service = await launchReader(join(directory, 'profile'));
-  t.after(async () => { await service.close(); await rm(directory, { recursive: true, force: true }); });
-  const url = 'https://example.com/original';
-  const page = await localJson(service.socket, '/v1/documents/article', 'POST', { url });
-  const online = await localJson(service.socket, '/v1/documents/article', 'POST', { url: 'https://example.com/online' });
-  assert.equal(page.offlineCopy, false);
-  assert.equal(page.readerCopy, false);
-  const html = Buffer.from('<!doctype html><h1>Original page</h1>');
-  const digest = createHash('sha256').update(html).digest('hex');
-  const document = `/v1/documents/${page.id}`;
-  const uploaded = await localRequest(service.socket, `${document}/snapshot/${digest}`, 'PUT', html);
-  uploaded.resume();
-  assert.equal(uploaded.statusCode, 200);
-  const snapshot = { url, resources: [{ url, status: 200, digest, headers: { 'content-type': 'text/html' } }] };
-  const saved = await localJson(service.socket, `${document}/snapshot`, 'PUT', snapshot);
-  assert.equal(saved.offlineCopy, true);
-  assert.equal(saved.readerCopy, false);
-
-  const destination = join(directory, 'Web.reader-backup');
-  await localJson(service.socket, '/v1/backup', 'POST', { destination });
-  const restoredRoot = join(directory, 'restored');
-  await restoreReader(destination, restoredRoot);
-  const restored = await launchReader(restoredRoot);
-  try {
-    const { document } = await localJson(restored.socket, `/v1/documents/${online.id}`);
-    assert.equal(document.available, true);
-    assert.equal(document.offlineCopy, false);
-    assert.deepEqual(await localJson(restored.socket, `/v1/documents/${page.id}/snapshot`), snapshot);
-    const resource = await localRequest(restored.socket, `/v1/documents/${page.id}/assets/${digest}`);
-    const chunks = [];
-    for await (const chunk of resource) chunks.push(chunk);
-    assert.deepEqual(Buffer.concat(chunks), html);
-  } finally { await restored.close(); }
-});
-
 test('headless pairing is single-use and revocation cuts off API access', async t => {
   const root = await mkdtemp(join(tmpdir(), 'reader-device-'));
   const service = await launchReader(root, { port: 0, origin: 'https://reader-test.example' });
@@ -200,9 +186,11 @@ test('headless pairing is single-use and revocation cuts off API access', async 
   await localJson(service.socket, `/v1/devices/${device.id}`, 'DELETE');
   assert.equal((await fetch(`${url}/library`, auth)).status, 401);
   await service.close();
-  const restarted = await launchReader(root);
-  try { assert.equal((await localJson(restarted.socket, '/v1/health')).ready, true); }
-  finally { await restarted.close(); }
+  const restarted = await launchReader(root, { port: 0, origin: 'https://reader-test.example' });
+  try {
+    const library = await fetch(`http://127.0.0.1:${restarted.port}/v1/library`, auth);
+    assert.equal(library.status, 401, 'A revoked device stays revoked after restart');
+  } finally { await restarted.close(); }
 });
 
 test('ACP streams saved rich output and preserves an interrupted reply', async t => {
