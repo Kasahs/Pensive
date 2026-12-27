@@ -1,8 +1,8 @@
-// Renders EPUB pages and restores saved passages against the publisher's document structure.
+// Coordinates paged EPUB chapter surfaces, continuous scrolling and CFI-preserving layout changes.
 import { memo, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import ePub, { EpubCFI } from 'epubjs';
-import type { Book, Contents, Rendition } from 'epubjs';
+import ePub, { EpubCFI, Rendition } from 'epubjs';
+import type { Book, Contents } from 'epubjs';
 import type { NavItem } from 'epubjs/types/navigation';
 import type { Location } from 'epubjs/types/rendition';
 import type Section from 'epubjs/types/section';
@@ -11,6 +11,7 @@ import { documentPath, errorText, openLink } from '../api.js';
 import { handleCommandShortcut } from '../commands.js';
 import { listenForDismissal } from '../dismissal.js';
 import { configureEpubContent, epubLink, epubLinkDestination } from './epubContent.js';
+import { chapterWindow, type ChapterSurface } from './epubWindow.js';
 import { readingScrollBehavior } from './motion.js';
 import { pageTurn } from './navigation.js';
 import type { ContentsEntry, PageTurn, ReadingViewProps } from './navigation.js';
@@ -18,7 +19,7 @@ import { containsPoint, nearby, selectionBox } from './selection.js';
 
 type Chapter = ContentsEntry & { href: string };
 type EpubNavigation = 'next' | 'previous' | 'jump' | 'reflow';
-type EpubUpdate = (rendition: Rendition) => void | Promise<void>;
+type EpubUpdate = (rendition: Rendition, open: (target: string) => Promise<void>) => void | Promise<void>;
 type ScheduleUpdate = (navigation: EpubNavigation, update: EpubUpdate, failure?: string) => Promise<void>;
 type TransitionPane = HTMLDivElement & { startViewTransition?: (options: StartViewTransitionOptions) => ViewTransition };
 
@@ -104,6 +105,7 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
   const initialScale = useRef(scale);
   const activeLayout = useRef(layout);
   const status = useRef({ events, layout, scale, navigationBlocked });
+  const views = useRef<Rendition[]>([]);
   const marks = useRef(new Map<string, string>());
   const [problem, setProblem] = useState('');
   const [ready, setReady] = useState(false);
@@ -119,6 +121,8 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
     const abort = new AbortController();
     const book: Book = ePub(bytes);
     let renderer: Rendition | undefined;
+    const surfaces: ChapterSurface[] = [];
+    let paged: ReturnType<typeof chapterWindow> | undefined;
     let attached = false;
     let chapters: Chapter[] = [];
     let chosenChapter: Chapter | undefined;
@@ -192,28 +196,30 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
         if (!rendition || abort.signal.aborted) return;
         const commit = async () => {
           if (abort.signal.aborted) return;
-          await update(rendition);
+          await update(rendition, target => paged ? paged.open(target) : displayTarget(rendition, element, target));
           // Resizing can enqueue a display. Let it finish and report its location before the next update.
+          if (renderer !== rendition) return;
           await rendition.q.enqueue(() => undefined);
           if (!abort.signal.aborted && window.document.visibilityState === 'visible') {
             await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
           }
+          if (!abort.signal.aborted && navigation === 'reflow') paged?.refresh(initialScale.current);
         };
 
-        const { start, end } = rendition.location ?? {};
-        const withinSection = (navigation === 'previous' && (start?.displayed?.page ?? 1) > 1) ||
-          (navigation === 'next' && end?.displayed && end.displayed.page < end.displayed.total);
-        const pane = element as TransitionPane;
-        if (withinSection || !pane.startViewTransition || window.document.visibilityState !== 'visible') {
+        // Paged navigation swaps live surfaces. Only a layout change needs a snapshot.
+        if (paged && navigation !== 'reflow') {
           await commit();
           return;
         }
-
-        // Ordinary turns change the column offset directly. Hold the last paint only when
-        // epub.js may dispose of the iframe, then show the replacement in a single paint.
+        const pane = element as TransitionPane;
+        if (!pane.startViewTransition || window.document.visibilityState !== 'visible') {
+          await commit();
+          return;
+        }
         transition = pane.startViewTransition({ types: ['epub-page-swap'], update: commit });
-        await transition.finished;
-        transition = undefined;
+        void transition.ready.catch(() => {});
+        try { await transition.finished; }
+        finally { transition = undefined; }
       }).catch(() => { if (!abort.signal.aborted && failure) status.current.events.onMissing(failure); });
       return work;
     };
@@ -234,7 +240,10 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
         return;
       }
       turnPending = true;
-      void schedule(step < 0 ? 'previous' : 'next', rendition => step < 0 ? rendition.prev() : rendition.next(), 'Reader could not turn this EPUB page.')
+      void schedule(step < 0 ? 'previous' : 'next', rendition => {
+        if (paged) return paged.turn(step);
+        return step < 0 ? rendition.prev() : rendition.next();
+      }, 'Reader could not turn this EPUB page.')
         .finally(() => {
           turnPending = false;
           const next = queuedTurn;
@@ -253,87 +262,84 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
       if (abort.signal.aborted) { book.destroy(); return; }
       const firstLayout = status.current.layout;
       const scrolling = firstLayout === 'scroll';
-      // The continuous manager inserts and removes views around the current page.
-      // In paged mode the default manager keeps each chapter's horizontal offset stable.
-      const rendition = book.renderTo(element, {
-        width: element.clientWidth, height: element.clientHeight, resizeOnOrientationChange: false,
-        manager: scrolling ? 'continuous' : 'default', flow: scrolling ? 'scrolled-continuous' : 'paginated',
-        spread: firstLayout === 'spread' ? 'both' : 'none', minSpreadWidth: 1, allowScriptedContent: false,
-      });
-      renderer = rendition;
-      rendition.once('attached', () => {
-        attached = true;
-        // The EPUB manager has no stage to destroy until it attaches to the pane.
-        if (abort.signal.aborted) book.destroy();
-      });
-      current.current = rendition;
+      const windowed = !scrolling && book.packaging.metadata.layout !== 'pre-paginated' &&
+        (book as Book & { displayOptions?: { fixedLayout?: string } }).displayOptions?.fixedLayout !== 'true';
       activeLayout.current = firstLayout;
-      rendition.themes.default({
-        body: {
-          'font-family': 'Georgia, serif !important', color: 'var(--reader-ink, #25241f) !important',
-          'line-height': '1.65 !important', 'background-color': 'var(--reader-paper, #fffdf8) !important',
-        },
-        'a[*|href]': {
-          color: 'var(--reader-accent-ink, #204d38) !important',
-          'text-decoration-line': 'underline !important', 'text-underline-offset': '.15em',
-        },
-        'a[*|href]:focus-visible': { outline: '2px solid var(--reader-accent-ink, #204d38)', 'outline-offset': '2px' },
-        '::selection': { background: 'var(--reader-mark, #f1d382) !important' },
-      });
       initialScale.current = status.current.scale;
-      rendition.themes.fontSize(`${Math.round(initialScale.current * 112)}%`);
-      rendition.hooks.content.register((contents: Contents) => {
-        applyPalette(contents.document);
-        const frame = contents.window.frameElement;
-        if (frame instanceof HTMLIFrameElement) frame.dataset.spineIndex = String(contents.sectionIndex);
-        listenForDismissal(contents.document, frame);
-        contents.document.addEventListener('pointermove', event => {
-          if (!frame || event.buttons) { status.current.events.onHighlightHover?.(null); return; }
-          const origin = frame.getBoundingClientRect();
-          const x = origin.left + event.clientX;
-          const y = origin.top + event.clientY;
-          const marks = frame.parentElement?.querySelectorAll<SVGGElement>('.reader-epub-highlight');
-          const mark = marks && Array.from(marks).findLast(item => Array.from(item.children).some(rect => containsPoint(rect.getClientRects(), x, y)));
-          status.current.events.onHighlightHover?.(mark?.dataset.id ? { id: mark.dataset.id, x, y } : null);
+
+      function configure(rendition: Rendition) {
+        rendition.themes.default({
+          body: {
+            'font-family': 'Georgia, serif !important', color: 'var(--reader-ink, #25241f) !important',
+            'line-height': '1.65 !important', 'background-color': 'var(--reader-paper, #fffdf8) !important',
+          },
+          'a[*|href]': {
+            color: 'var(--reader-accent-ink, #204d38) !important',
+            'text-decoration-line': 'underline !important', 'text-underline-offset': '.15em',
+          },
+          'a[*|href]:focus-visible': { outline: '2px solid var(--reader-accent-ink, #204d38)', 'outline-offset': '2px' },
+          '::selection': { background: 'var(--reader-mark, #f1d382) !important' },
         });
-        contents.document.documentElement.addEventListener('pointerleave', () => status.current.events.onHighlightHover?.(null));
-        function followLink(event: MouseEvent) {
-          if (event.type === 'auxclick' && event.button !== 1) return;
-          const target = (event.target as Element | null)?.closest?.('a');
-          const address = target?.getAttribute('href') ?? target?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-          if (address === undefined || address === null) return;
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          const link = epubLink(book, contents.sectionIndex, address);
-          if (!link) { status.current.events.onMissing('This EPUB link is unavailable.'); return; }
-          if (link instanceof URL) { openLink(link.href); return; }
-          status.current.events.onSelection(null);
-          void schedule('jump', async view => {
-            chosenChapter = undefined;
-            await displayTarget(view, element, await epubLinkDestination(book, link));
-          }, 'This EPUB link’s destination is unavailable.');
-        }
-        contents.document.addEventListener('click', followLink, true);
-        contents.document.addEventListener('auxclick', followLink, true);
-        contents.document.addEventListener('keydown', event => {
-          if (handleCommandShortcut(event, status.current.events.onCommand)) return;
-          if (status.current.navigationBlocked) return;
-          const step = pageTurn(event, status.current.layout);
-          if (step) { event.preventDefault(); turn(step); }
+        rendition.themes.fontSize(`${Math.round(initialScale.current * 112)}%`);
+        rendition.hooks.content.register((contents: Contents) => {
+          applyPalette(contents.document);
+          const frame = contents.window.frameElement;
+          if (frame instanceof HTMLIFrameElement) frame.dataset.spineIndex = String(contents.sectionIndex);
+          listenForDismissal(contents.document, frame);
+          contents.document.addEventListener('pointermove', event => {
+            if (!frame || event.buttons) { status.current.events.onHighlightHover?.(null); return; }
+            const origin = frame.getBoundingClientRect();
+            const x = origin.left + event.clientX;
+            const y = origin.top + event.clientY;
+            const marks = frame.parentElement?.querySelectorAll<SVGGElement>('.reader-epub-highlight');
+            const mark = marks && Array.from(marks).findLast(item => Array.from(item.children).some(rect => containsPoint(rect.getClientRects(), x, y)));
+            status.current.events.onHighlightHover?.(mark?.dataset.id ? { id: mark.dataset.id, x, y } : null);
+          });
+          contents.document.documentElement.addEventListener('pointerleave', () => status.current.events.onHighlightHover?.(null));
+          function followLink(event: MouseEvent) {
+            if (event.type === 'auxclick' && event.button !== 1) return;
+            const target = (event.target as Element | null)?.closest?.('a');
+            const address = target?.getAttribute('href') ?? target?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+            if (address === undefined || address === null) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const link = epubLink(book, contents.sectionIndex, address);
+            if (!link) { status.current.events.onMissing('This EPUB link is unavailable.'); return; }
+            if (link instanceof URL) { openLink(link.href); return; }
+            status.current.events.onSelection(null);
+            void schedule('jump', async (_, open) => {
+              chosenChapter = undefined;
+              await open(await epubLinkDestination(book, link));
+            }, 'This EPUB link’s destination is unavailable.');
+          }
+          contents.document.addEventListener('click', followLink, true);
+          contents.document.addEventListener('auxclick', followLink, true);
+          contents.document.addEventListener('keydown', event => {
+            if (renderer !== rendition) return;
+            if (handleCommandShortcut(event, status.current.events.onCommand)) return;
+            if (status.current.navigationBlocked) return;
+            const step = pageTurn(event, status.current.layout);
+            if (step) { event.preventDefault(); turn(step); }
+          });
         });
-      });
-      rendition.on('selected', (cfi: string, contents: Contents) => {
-        const selected = contents.window.getSelection();
-        const quote = selected?.toString().trim();
-        if (!selected || !selected.rangeCount || !quote) return;
-        const range = selected.getRangeAt(0);
-        const chapter = chapterAt(rendition.location?.start?.href ?? '')?.title ?? 'EPUB passage';
-        status.current.events.onSelection(selectionBox(range, { anchor: { kind: 'epub', cfi }, quote, location: chapter, ...nearby(contents.document.body, range) }, contents.window.frameElement ?? undefined));
-      });
-      rendition.on('relocated', (position: Location) => {
+        rendition.on('selected', (cfi: string, contents: Contents) => {
+          if (renderer !== rendition) return;
+          const selected = contents.window.getSelection();
+          const quote = selected?.toString().trim();
+          if (!selected || !selected.rangeCount || !quote) return;
+          const range = selected.getRangeAt(0);
+          const chapter = chapterAt(rendition.location?.start?.href ?? '')?.title ?? 'EPUB passage';
+          status.current.events.onSelection(selectionBox(range, { anchor: { kind: 'epub', cfi }, quote, location: chapter, ...nearby(contents.document.body, range) }, contents.window.frameElement ?? undefined));
+        });
+        rendition.on('relocated', (position: Location) => {
+          if (renderer === rendition) relocated(rendition, position);
+        });
+      }
+
+      function relocated(rendition: Rendition, position: Location) {
         if (abort.signal.aborted || !position.start?.cfi) return;
         const { start, end, atStart, atEnd } = position;
-        const viewport = status.current.layout === 'scroll' ? element.querySelector<HTMLElement>('.epub-container') : null;
+        const viewport = status.current.layout === 'scroll' ? element!.querySelector<HTMLElement>('.epub-container') : null;
         let { cfi, href, displayed: chapterPage } = start;
         // A sliver of the previous chapter behind the header is outside the reading area.
         const frame = viewport && firstReadableFrame(viewport);
@@ -365,7 +371,39 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
         if (lastSaved === cfi) return;
         clearTimeout(save);
         save = window.setTimeout(persistPosition, 170);
+      }
+
+      const stages = Array.from({ length: windowed ? 3 : 1 }, (_, index) => {
+        const host = window.document.createElement('div');
+        host.className = 'epub-stage';
+        host.inert = index !== 0;
+        element.append(host);
+        // Each Rendition registers the same publication metadata hook. Keep
+        // one copy on the shared spine while retaining all per-view hooks.
+        const hooks = book.spine.hooks.content;
+        const before = hooks.list().length;
+        const view = new Rendition(book, {
+          width: element.clientWidth, height: element.clientHeight, resizeOnOrientationChange: false,
+          manager: scrolling ? 'continuous' : 'default', flow: scrolling ? 'scrolled-continuous' : 'paginated',
+          spread: firstLayout === 'spread' ? 'both' : 'none', minSpreadWidth: 1, allowScriptedContent: false,
+        });
+        if (index) for (const hook of hooks.list().slice(before)) hooks.deregister(hook);
+        configure(view);
+        surfaces.push({ view, host, scale: initialScale.current });
+        return view.attachTo(host);
       });
+      const rendition = surfaces[0].view;
+      views.current = surfaces.map(slot => slot.view);
+      current.current = renderer = rendition;
+      await Promise.all(stages);
+      attached = true;
+      if (abort.signal.aborted) { await destroy(); return; }
+      for (const { view } of surfaces) view.spread(firstLayout === 'spread' ? 'both' : 'none', 1);
+      if (windowed) paged = chapterWindow(book, surfaces, abort.signal, view => {
+        current.current = renderer = view;
+        relocated(view, view.location);
+      });
+
       const navigation = await book.loaded.navigation;
       if (abort.signal.aborted) return;
       chapters = chapterEntries(navigation.toc);
@@ -374,11 +412,15 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
           if (section.linear) chapters.push({ id: String(section.index), title: 'Section ' + (chapters.length + 1), href: section.href, depth: 0 });
         });
       }
-      await rendition.started;
+      try {
+        if (paged && initial) await book.spine.get(initial).load(book.load.bind(book));
+        await rendition.display(initial);
+      } catch {
+        await rendition.display();
+      }
+      await rendition.q.enqueue(() => undefined);
       if (abort.signal.aborted) return;
-      rendition.spread(firstLayout === 'spread' ? 'both' : 'none', 1);
-      await rendition.display(initial).catch(() => rendition.display());
-      if (abort.signal.aborted) return;
+      paged?.refresh(initialScale.current);
       scheduleUpdate.current = schedule;
       if (scrolling) {
         scrollingViewport = element.querySelector<HTMLElement>('.epub-container') ?? undefined;
@@ -413,14 +455,24 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
         goTo(id) {
           const chapter = chapters.find(entry => entry.id === id);
           if (!chapter) return;
-          void schedule('jump', view => {
+          void schedule('jump', (_, open) => {
             chosenChapter = chapter;
-            return displayTarget(view, element, chapter.href);
+            return open(chapter.href);
           }, 'This EPUB chapter is unavailable.');
         },
       };
       setReady(true);
     }).catch(error => { if (!abort.signal.aborted) setProblem(errorText(error)); });
+
+    async function destroy() {
+      await work;
+      await paged?.stop();
+      for (const { view, host } of surfaces) {
+        view.destroy();
+        host.remove();
+      }
+      book.destroy();
+    }
 
     const palette = new MutationObserver(() => {
       for (const frame of element.querySelectorAll('iframe')) if (frame.contentDocument) applyPalette(frame.contentDocument);
@@ -452,7 +504,8 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
       scheduleUpdate.current = undefined;
       current.current = undefined;
       marks.current.clear();
-      if (attached) void work.then(() => book.destroy());
+      views.current = [];
+      if (attached) void destroy();
     };
   }, [bytes, controls, location, onNavigation]);
 
@@ -476,14 +529,16 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
   }, [layout, location, ready, scale]);
 
   useEffect(() => {
-    const rendition = current.current;
-    if (!rendition || !ready) return;
+    if (!ready) return;
     const needed = new Set(highlights.flatMap(mark => mark.anchor.kind === 'epub' ? [mark.id] : []));
-    for (const [id, cfi] of marks.current) if (!needed.has(id)) { rendition.annotations.remove(cfi, 'highlight'); marks.current.delete(id); }
+    for (const [id, cfi] of marks.current) if (!needed.has(id)) {
+      for (const view of views.current) view.annotations.remove(cfi, 'highlight');
+      marks.current.delete(id);
+    }
     for (const mark of highlights) if (mark.anchor.kind === 'epub' && !marks.current.has(mark.id)) {
       const { cfi } = mark.anchor;
       try {
-        rendition.annotations.highlight(cfi, { id: mark.id }, () => status.current.events.onHighlight(mark.id), 'reader-epub-highlight', { fill: '#e4ac40', 'fill-opacity': '0.32', 'mix-blend-mode': 'multiply' });
+        for (const view of views.current) view.annotations.highlight(cfi, { id: mark.id }, () => status.current.events.onHighlight(mark.id), 'reader-epub-highlight', { fill: '#e4ac40', 'fill-opacity': '0.32', 'mix-blend-mode': 'multiply' });
         marks.current.set(mark.id, cfi);
       } catch {
         status.current.events.onMissing('Reader could not render a saved EPUB highlight.');
@@ -496,10 +551,10 @@ function EpubRendition({ bytes, location, handledJump, highlights, events, layou
     const anchor = jump?.highlight.anchor;
     if (!ready || !jump || handledJump.current === jump.request || anchor?.kind !== 'epub') return;
     handledJump.current = jump.request;
-    void scheduleUpdate.current?.('jump', async rendition => {
+    void scheduleUpdate.current?.('jump', async (_, open) => {
       const point = new EpubCFI(anchor.cfi);
       point.collapse(true);
-      await displayTarget(rendition, host.current, point.toString());
+      await open(point.toString());
     }, 'Reader could not locate this EPUB passage.');
   }, [events.jump, handledJump, ready]);
 

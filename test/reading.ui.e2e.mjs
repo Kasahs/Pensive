@@ -1,4 +1,4 @@
-// Follows PDF links and saved EPUB passages across navigation, reflow and reopening.
+// Checks PDF links, painted EPUB chapter changes and saved passages across reflow and reopening.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -65,6 +65,108 @@ test('PDF links, page turns and outline navigation restore the last spread', asy
   assert.deepEqual(await app.evaluate(() => globalThis.openedDocumentLinks), ['https://example.test/pdf-source']);
 });
 
+test('EPUB contents jumps and chapter turns show only the outgoing and incoming pages', async t => {
+  const { app, page, folder, openFile } = await desktop(t);
+  const epub = join(folder, 'Garden journal.epub');
+  await fixtureEpub(folder, epub);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openFile(epub);
+  await page.locator('.reader-location').filter({ hasText: 'Chapter 1' }).waitFor();
+  await page.evaluate(async () => { await document.activeViewTransition?.finished; });
+
+  // The iframe geometry stays correct even when Chromium stretches its snapshot.
+  // Sample the compositor's output over prose clear of the contents panel and controls.
+  const sheet = page.locator('.epub-sheet');
+  const crop = await sheet.evaluate(sheet => {
+    const { x, y, width } = sheet.getBoundingClientRect();
+    const px = value => Math.round(value * devicePixelRatio);
+    return { x: px(x + width / 2), y: px(y + 60), width: px(260), height: px(220) };
+  });
+  async function checkSwap(navigate, destination) {
+    await app.evaluate(({ BrowserWindow }, crop) => new Promise(resolve => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      globalThis.pageFrames = new Set();
+      contents.beginFrameSubscription(false, image => {
+        globalThis.pageFrames.add(image.crop(crop).resize({ width: 64 }).toBitmap().toString('base64'));
+        resolve();
+      });
+      contents.invalidate();
+    }), crop);
+    await navigate();
+    await page.locator('.reader-location').filter({ hasText: destination }).waitFor();
+    await page.locator('.epub-sheet').evaluate(async sheet => {
+      await sheet.activeViewTransition?.finished;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const count = await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.endFrameSubscription();
+      return globalThis.pageFrames.size;
+    });
+    assert.equal(count, 2, `Unexpected intermediate paint going to ${destination}`);
+  }
+
+  await page.getByRole('button', { name: 'Contents', exact: true }).press('Enter');
+  const contents = page.getByRole('navigation', { name: 'Document contents' });
+  await checkSwap(() => contents.getByRole('button', { name: 'Chapter 2', exact: true }).click(), 'Chapter 2');
+  const active = sheet.locator('.epub-stage:not([inert]) iframe');
+  const buffered = sheet.locator('.epub-stage[inert] iframe');
+  await sheet.locator('.epub-stage[inert] iframe[data-spine-index="3"]').waitFor({ state: 'attached' });
+  const previous = await sheet.locator('iframe[data-spine-index="1"]').elementHandle();
+  const current = await active.elementHandle();
+  await checkSwap(() => page.keyboard.press('ArrowLeft'), 'Part I');
+  assert.ok(await active.evaluate((frame, old) => frame === old, previous), 'Promote the prepared previous frame');
+  assert.ok(await current.evaluate(frame => frame.isConnected && frame.closest('.epub-stage').inert));
+  await sheet.locator('iframe[data-spine-index="0"]').waitFor({ state: 'attached' });
+  await checkSwap(() => page.keyboard.press('ArrowLeft'), 'Chapter 1');
+  await checkSwap(() => page.keyboard.press('ArrowRight'), 'Part I');
+  assert.ok(await active.evaluate((frame, old) => frame === old, previous), 'Reversing a turn reuses the same document');
+
+  // A changed viewport must update both idle chapters without publishing their CFIs.
+  await layout(page, 'Two columns');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1010, 720));
+  await page.waitForFunction(() => {
+    const sheet = document.querySelector('.epub-sheet');
+    const frames = [...sheet.querySelectorAll('iframe[data-spine-index]')];
+    return sheet.clientWidth > 800 && sheet.clientWidth < 1010 && frames.length === 3 &&
+      frames.every(frame => {
+        const viewport = frame.closest('.epub-container');
+        return viewport.clientWidth === sheet.clientWidth && viewport.clientHeight === sheet.clientHeight;
+      });
+  });
+  assert.equal(await buffered.count(), 2);
+  assert.equal(await active.getAttribute('data-spine-index'), '1');
+  assert.match(await page.locator('.reader-location').textContent(), /^Part I\b/);
+  const prepared = await sheet.locator('iframe[data-spine-index="2"]').elementHandle();
+  await page.keyboard.press('ArrowRight');
+  await page.locator('.reader-location').filter({ hasText: 'Chapter 2 · 1–2' }).waitFor();
+  assert.ok(await active.evaluate((frame, old) => frame === old, prepared), 'Promote the resized neighbour');
+  await page.getByRole('button', { name: 'Back to library' }).click();
+  await page.getByRole('button', { name: /Garden journal/ }).click();
+  await page.locator('.reader-location').filter({ hasText: 'Chapter 2 · 1–2' }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('an unavailable EPUB neighbour leaves the current chapter readable and other destinations usable', async t => {
+  const { page, folder, openFile } = await desktop(t);
+  const epub = join(folder, 'Incomplete journal.epub');
+  await fixtureEpub(folder, epub);
+  execFileSync('/usr/bin/zip', ['-q', '-d', epub, 'cpart.xhtml']);
+  await openFile(epub);
+  const active = page.frameLocator('.epub-stage:not([inert]) iframe');
+  await active.getByText('Chapter 1', { exact: true }).waitFor();
+  const contents = page.getByRole('navigation', { name: 'Document contents' });
+  await page.getByRole('button', { name: 'Contents', exact: true }).press('Enter');
+  assert.equal(await page.getByRole('alert').count(), 0);
+  await contents.getByRole('button', { name: 'Part I' }).click();
+  await page.getByRole('alert').filter({ hasText: 'chapter is unavailable' }).waitFor();
+  await active.getByText('Chapter 1', { exact: true }).waitFor();
+  await active.getByRole('link', { name: 'Open Chapter 2' }).click();
+  await page.locator('.reader-location').filter({ hasText: 'Chapter 2' }).waitFor();
+  await active.getByText('Chapter 2', { exact: true }).waitFor();
+});
+
 test('an EPUB passage stays reachable after changing columns, pinning the sidebar and reopening', async t => {
   const { page, folder, openFile } = await desktop(t);
   const epub = join(folder, 'Garden journal.epub');
@@ -73,9 +175,9 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
   const pane = page.getByRole('region', { name: 'Reading pane' });
   const library = page.getByRole('region', { name: 'Library', exact: true });
   await openFile(epub);
-  await pane.locator('.epub-sheet[aria-busy="false"] iframe').first().waitFor();
+  await pane.locator('.epub-sheet[aria-busy="false"] .epub-stage:not([inert]) iframe').first().waitFor();
   await page.waitForFunction(() => document.querySelector('.reader-location')?.textContent.includes('Chapter 1'));
-  const frame = page.frameLocator('.epub-sheet iframe').first();
+  const frame = page.frameLocator('.epub-stage:not([inert]) iframe').first();
   const readNote = frame.getByRole('link', { name: 'Read footnote', exact: true });
   const optionsButton = pane.getByRole('button', { name: 'Reading options' });
   const optionsMenu = pane.getByRole('group', { name: 'Reading options' });
@@ -89,9 +191,9 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
   await page.keyboard.press('Escape');
   await optionsMenu.waitFor({ state: 'hidden' });
   await readNote.click();
-  await page.waitForFunction(() => document.querySelector('.epub-container')?.scrollLeft > 1000);
+  await page.waitForFunction(() => document.querySelector('.epub-stage:not([inert]) .epub-container')?.scrollLeft > 1000);
   await frame.getByRole('link', { name: 'Return from footnote', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('.epub-container')?.scrollLeft === 0);
+  await page.waitForFunction(() => document.querySelector('.epub-stage:not([inert]) .epub-container')?.scrollLeft === 0);
   await frame.getByRole('link', { name: 'Open Chapter 2', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.reader-location')?.textContent.startsWith('Chapter 2'));
 
@@ -116,13 +218,13 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
       const sheet = pane.querySelector('.epub-sheet');
       const currentWidth = pane.clientWidth;
       return (pinned ? currentWidth < width : currentWidth === width) &&
-        !pane.parentElement.getAnimations().length && sheet.clientWidth === sheet.querySelector('.epub-container')?.clientWidth;
+        !pane.parentElement.getAnimations().length && sheet.clientWidth === sheet.querySelector('.epub-stage:not([inert]) .epub-container')?.clientWidth;
     }, { width, pinned });
   }
   await page.locator('.drawer-frame').getByTitle('Hide reading companion').click();
 
   await layout(page, 'Free scrolling');
-  await page.waitForFunction(() => document.querySelector('.epub-container')?.scrollHeight > document.querySelector('.epub-container')?.clientHeight);
+  await page.waitForFunction(() => document.querySelector('.epub-stage:not([inert]) .epub-container')?.scrollHeight > document.querySelector('.epub-stage:not([inert]) .epub-container')?.clientHeight);
   const epubPosition = name => page.locator('.reader-location').filter({ hasText: name }).waitFor();
   const rail = page.getByRole('slider', { name: 'Book position' });
   await rail.waitFor();
@@ -135,7 +237,7 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
   assert.equal(await page.getByRole('alert').filter({ hasText: 'could not locate this EPUB passage' }).count(), 0);
   await pane.locator('.reader-epub-highlight').first().waitFor({ state: 'attached' });
   await page.waitForFunction(() => {
-    const frame = [...document.querySelectorAll('.epub-sheet iframe')].find(node => node.contentDocument?.getElementById('index-prose'));
+    const frame = [...document.querySelectorAll('.epub-stage:not([inert]) iframe')].find(node => node.contentDocument?.getElementById('index-prose'));
     const passage = frame?.contentDocument?.getElementById('index-prose');
     const header = document.querySelector('.reading-titlebar').getBoundingClientRect();
     return passage && frame.getBoundingClientRect().top + passage.getBoundingClientRect().top >= header.bottom &&
@@ -143,7 +245,7 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
   });
   await pane.getByRole('button', { name: 'Back to library' }).press('Enter');
   await library.getByRole('button', { name: /Garden journal/ }).click();
-  await pane.locator('.epub-sheet[aria-busy="false"] iframe').first().waitFor();
+  await pane.locator('.epub-sheet[aria-busy="false"] .epub-stage:not([inert]) iframe').first().waitFor();
   assert.equal(await pane.getAttribute('data-layout'), 'scroll');
   await page.waitForFunction(() => document.querySelector('.reader-location')?.textContent.includes('Chapter 2'));
   await pane.locator('.reader-epub-highlight').first().waitFor({ state: 'attached' });

@@ -429,8 +429,13 @@ button.primary {
 .epub-sheet { position: relative; isolation: isolate; flex: 1; min-height: 0; width: min(100%, 760px); margin: 0 auto; overflow: clip; }
 .reading-pane[data-layout="spread"] .epub-sheet { width: min(100%, 1250px); }
 .epub-sheet:empty { visibility: hidden; }
+.epub-stage { position: absolute; inset: 0; }
+/* Keep layout and scroll offsets live. The active stage changes in one paint. */
+.epub-stage[inert] { opacity: 0; pointer-events: none; }
 .epub-scroll > .reader-message { position: absolute; inset: 0 auto auto 50%; translate: -50% 0; white-space: nowrap; }
-.epub-container { scrollbar-width: thin; overflow-anchor: none; }
+/* The chapter iframe spans many pages. Bound transition snapshots to the visible
+   viewport so Chromium doesn't stretch the outgoing page across offscreen columns. */
+.epub-container { scrollbar-width: thin; overflow-anchor: none; contain: paint; }
 .reading-pane[data-layout="scroll"] .epub-scroll { padding-block: 0; }
 .reading-pane[data-layout="scroll"] .epub-container { scrollbar-width: none; scroll-padding-block: var(--reader-inset-top) var(--reader-inset-bottom); }
 /* Let the book scroll behind the floating controls, with clearance at both ends. */
