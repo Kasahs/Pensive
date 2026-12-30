@@ -12,6 +12,6 @@ Use [VitePress](https://vitepress.dev/) for Markdown, static HTML, search, navig
 
 ## Consequences
 
-The site output is independent of the desktop build and supports a configurable hosting base. Documents are editable as plain Markdown. A documentation build uses the existing Electron tooling to render the diagrams and will fail on Mermaid or internal-link errors. The previous HTML remains a historical source artifact with its original terminology. The original product specification is preserved in the site.
+The site output is independent of the desktop build and supports a configurable hosting base. Documents are editable as plain Markdown. A documentation build uses Electron to render the diagrams and fails on Mermaid or internal-link errors. The Linux Pages runner uses `xvfb-run -a npm run docs:build` because even a hidden Electron window needs a display. The previous HTML remains in Git history. The original product specification is preserved in the site.
 
 See [the documentation governance](/contributing.md), [C4 model](/architecture/overview.md) and [feature template](/features/_template.md).

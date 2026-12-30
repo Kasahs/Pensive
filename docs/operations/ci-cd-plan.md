@@ -26,7 +26,7 @@ flowchart TD
  Sign -. failure .-> Previous
 ```
 
-The trigger is [release.yml](https://github.com/Kasahs/Pensive/blob/main/.github/workflows/release.yml). Stable versions must increase. Annotated tags with a line containing `update: required` set the signed minimum supported version. Release notes use commit subjects between the previous published tag and the new tag, including direct commits.
+The trigger is [release.yml](https://github.com/Kasahs/Pensive/blob/main/.github/workflows/release.yml). Changes to the release workflow on main and manual runs on main rehearse both native builds using the package version. Only a version tag push can enter the publishing job. GitHub applies path filters only to branch pushes. Stable versions must increase. Annotated tags with a line containing `update: required` set the signed minimum supported version. Release notes use commit subjects between the previous published tag and the new tag, including direct commits.
 
 ```sh
 git switch main
