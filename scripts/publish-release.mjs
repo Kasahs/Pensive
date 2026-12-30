@@ -72,13 +72,13 @@ try {
   const run = (cmd, args, extra) => execFileSync(cmd, args, { cwd: scratch, env: { ...env, ...extra }, stdio: 'inherit' });
   git('archive', '--format=tar', '--output=' + join(scratch, 'source.tar'), commit);
   run('/usr/bin/tar', ['-xf', 'source.tar']);
-  run('npm', ['ci']);
-  run('npm', ['run', 'check']);
-  run('npm', ['run', 'build']);
-  run('npm', ['test']);
+  run(process.execPath, [process.env.npm_execpath, 'ci']);
+  run(process.execPath, [process.env.npm_execpath, 'run', 'check']);
+  run(process.execPath, [process.env.npm_execpath, 'run', 'build']);
+  run(process.execPath, [process.env.npm_execpath, 'test']);
   run(process.execPath, ['--test', '--test-timeout=600000', 'test/updates.ui.e2e.mjs'], { PENSIVE_TEST_UPDATES: '1' });
   run(process.execPath, ['scripts/package-mac.mjs'], { PENSIVE_RELEASE_VERSION: version, PENSIVE_RELEASE_ASSETS: '1' });
-  run('npm', ['run', 'test:ui'], { PENSIVE_APP: join(scratch, 'release/Pensive-darwin-arm64/Pensive.app') });
+  run(process.execPath, [process.env.npm_execpath, 'run', 'test:ui'], { PENSIVE_APP: join(scratch, 'release/Pensive-darwin-arm64/Pensive.app') });
   for (const name of expected) await rename(join(scratch, 'release/assets', name), join(assets, name));
 } finally {
   await rm(scratch, { recursive: true, force: true });
