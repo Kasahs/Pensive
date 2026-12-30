@@ -45,7 +45,7 @@ git push origin v0.1.2
 
 | Tool | Role |
 | --- | --- |
-| GitHub Actions | Native `macos-15` arm64 and `macos-15-intel` x64 gates, pinned Node 24.24.0, provenance, isolated release job |
+| GitHub Actions | Native `macos-26` arm64 and `macos-15-intel` x64 gates, pinned Node 24.24.0, provenance, isolated release job |
 | Electron Packager | Existing npm-locked packaging dependency, ASAR and universal bundle generation |
 | macOS codesign, ditto, hdiutil, lipo | Ad-hoc signatures, ZIP archives, drag-to-Applications DMGs, architecture verification |
 | Sparkle 2.11.1 | Native installer, archive signature verification and bundle replacement |

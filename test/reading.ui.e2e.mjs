@@ -1,4 +1,4 @@
-// Checks PDF links, painted EPUB chapter changes and saved passages across reflow and reopening.
+// Checks PDF links, EPUB paints in slow motion and saved passages across reflow and reopening.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -216,6 +216,11 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
   await pane.getByRole('button', { name: 'Show reading companion' }).click();
   const fixed = page.getByRole('button', { name: 'Fixed sidebar' });
   const width = await pane.evaluate(node => node.clientWidth);
+  // Observe the real 180 ms crossfade even on software-rendered CI desktops.
+  // Slow both animations equally, preserving their overlap and final geometry.
+  const slowMotion = await page.addStyleTag({ content: `
+    .reading-workspace { --motion-panel: 1500ms; --motion-quick: 900ms; }
+  ` });
   for (const pinned of [true, false]) {
     await fixed.click();
     // The live iframe can have correct dimensions even when Chromium scales
@@ -239,6 +244,7 @@ test('an EPUB passage stays reachable after changing columns, pinning the sideba
         !pane.parentElement.getAnimations().length && sheet.clientWidth === sheet.querySelector('.epub-stage:not([inert]) .epub-container')?.clientWidth;
     }, { width, pinned });
   }
+  await slowMotion.evaluate(style => style.remove());
   assert.equal(await page.locator('.reader-location').textContent(), originalSpread);
   await page.locator('.drawer-frame').getByTitle('Hide reading companion').click();
 

@@ -6,6 +6,8 @@ title: "End-to-end evaluation"
 
 A review should be able to reproduce a reader's action, identify the boundary where it stalls or fails, then verify the product behavior and the actual I/O/compute costs at that boundary. The automated suite uses real service/desktop entry points only. Fake publishers and ACP agents are deterministic external boundary fixtures, so provider and publisher behavior can be forced into error, stop and recovery cases without introducing unit-test implementations.
 
+The EPUB sidebar E2E checks both transition snapshots at one-fifth playback speed so a slow CI renderer can sample the overlap. It restores normal playback after unpinning. This checks geometry only. Measure timing separately at normal speed.
+
 ## Profile each user story through its actual entry point
 
 ## Data and computation flow · Evaluation loop — connect user experience to measured work {#view-review-method}
