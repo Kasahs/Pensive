@@ -1,10 +1,10 @@
 # Automated updates
 
-Status: Implemented for tagged packages. The local developer package has the updater disabled. Public rollout is contingent on successful GitHub release setup and both native CI gates.
+Status: Implemented for tagged packages. The local developer package has the updater disabled. Public rollout is contingent on the [local Apple silicon release checks](./ci-cd-plan.md).
 
 ## Goals and update stages
 
-Pensive checks after the interactive window starts and every four hours thereafter. Settings can request a check. The desktop host authenticates release metadata, selects an architecture, streams and verifies the archive in the background, and offers signed change notes with an explicit Update & Relaunch button. Later dismisses the current version's notice for this app session. A normal quit leaves a downloaded update pending.
+Pensive checks after the interactive window starts and every four hours thereafter. Settings can request a check. The desktop host authenticates release metadata, reads the signed arm64 asset, streams and verifies the archive in the background, and offers signed change notes with an explicit Update & Relaunch button. Later dismisses the current version's notice for this app session. A normal quit leaves a downloaded update pending.
 
 See [user stories and acceptance](/features/updates/index.md) and [sequence and state diagrams](/features/updates/flows-and-states.md).
 
@@ -31,4 +31,4 @@ Network and disk streaming, SHA-256 hashing, native verification and extraction 
 
 ## Open questions
 
-Validate live GitHub metadata/asset delivery, Intel installs, universal fallback, Gatekeeper approval and the Developer ID migration if adopted. See the [release pipeline](./ci-cd-plan.md) and [evaluation](./evaluation.md).
+Validate live GitHub metadata/asset delivery, Gatekeeper approval and the Developer ID migration if adopted. See the [release pipeline](./ci-cd-plan.md) and [evaluation](./evaluation.md).

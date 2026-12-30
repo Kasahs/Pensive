@@ -1,4 +1,4 @@
-// Authenticates release metadata before trusting versions, policy, changelogs, or archives.
+// Authenticates Apple silicon release metadata before trusting versions, policy, changelogs, or archives.
 import { createPublicKey, verify } from 'node:crypto';
 import { z } from 'zod';
 
@@ -13,7 +13,7 @@ const schema = z.object({
   version,
   minimumVersion: version,
   changes: z.array(z.object({ version, notes: z.string().max(100_000) }).strict()).max(100),
-  assets: z.object({ arm64: asset, x64: asset }).strict(),
+  assets: z.object({ arm64: asset }).strict(),
 }).strict();
 const envelope = z.object({ payload: z.string(), signature: base64(64) }).strict();
 export type ReleaseManifest = z.infer<typeof schema>;

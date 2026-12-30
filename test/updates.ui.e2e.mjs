@@ -1,4 +1,4 @@
-// Exercises the real packaged updater using ephemeral Ed25519 keys, a loopback release and a disposable profile.
+// Exercises the packaged Apple silicon updater using ephemeral Ed25519 keys, a loopback release and a disposable profile.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createHash, sign } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -72,7 +72,7 @@ test('packaged updates authenticate releases, defer installation, and install af
   const bytes = await readFile(archive);
   const asset = { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), signature: sign(null, bytes, privateKey).toString('base64') };
   function envelope(required = false) {
-    const payload = Buffer.from(JSON.stringify({ version: '0.1.1', minimumVersion: required ? '0.1.1' : '0.0.0', changes: [{ version: '0.1.1', notes: 'Verified release notes' }], assets: { arm64: asset, x64: asset } }));
+    const payload = Buffer.from(JSON.stringify({ version: '0.1.1', minimumVersion: required ? '0.1.1' : '0.0.0', changes: [{ version: '0.1.1', notes: 'Verified release notes' }], assets: { arm64: asset } }));
     return JSON.stringify({ payload: payload.toString('base64'), signature: sign(null, payload, privateKey).toString('base64') });
   }
   const launch = async () => {

@@ -1,17 +1,17 @@
-# ADR 003 — tag-driven distribution
+# ADR 003 — Local Apple silicon releases
 
-Status: Accepted, implemented repository-side. Production deployment pending.
+Status: Accepted
 
 ## Context
 
-Pensive needs simple macOS delivery and verified, consent-based automatic updates with no initial membership expense.
+Hosted Apple silicon runner shortages prevented release checks from starting. The initial supported platform is Apple silicon macOS 13 or later.
 
 ## Decision
 
-Use public GitHub Actions, Releases and Pages, Electron Packager, a pinned Sparkle framework with a small native installer, and Ed25519 release metadata and archive signatures. Initial packages are ad-hoc signed. A version tag on main triggers native tests, verified native and universal packaging, attestation verification and draft publication. Keep the update-signing private seed solely in the protected release environment and offline backup.
+Run the native release checks, packaging and Ed25519 signing on the maintainer Mac. Publish the arm64 DMG, ZIP, signed update manifest and checksums to GitHub Releases. The website builds independently on a Linux runner. The release key stays local.
 
 ## Consequences
 
-Initial downloads may require explicit Gatekeeper approval. No Apple-verified developer identity is provided before enrolling and notarizing. Intel and arm64 runners gate publication. The update controller preserves explicit user consent and local profile ownership. Developer ID notarization and key-rotation migration are future work.
+Release availability depends on the maintainer Mac. The build has no hosted provenance attestation. Intel and universal downloads are out of scope. Ad-hoc signing can require first-launch approval until Apple Developer ID signing and notarization are available. Sparkle still verifies update archives and the reader controls installation.
 
-See [CI/CD plan](/operations/ci-cd-plan.md), [automated updates](/operations/automated-updates.md), and [update feature](/features/updates/index.md).
+See [release operations](/operations/ci-cd-plan.md) and [updates](/features/updates/index.md).

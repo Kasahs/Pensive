@@ -1,4 +1,4 @@
-// Checks signed GitHub releases, downloads verified archives, and invokes the native installer after consent.
+// Checks signed Apple silicon releases, downloads verified archives, and invokes the native installer after consent.
 import { app } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
@@ -16,7 +16,6 @@ import type { UpdateState } from '../shared/updates.js';
 const execute = promisify(execFile);
 const metadataLimit = 2_000_000;
 type Configuration = { repository: string; publicKey: string; fixtureBase?: string };
-type Arch = keyof ReleaseManifest['assets'];
 
 async function hash(path: string): Promise<string> {
   const digest = createHash('sha256');
@@ -32,12 +31,11 @@ export function createUpdates(profile: string, notify: (state: UpdateState) => v
   let manifest: ReleaseManifest | undefined;
   let pending: Promise<void> | undefined;
   let timer: NodeJS.Timeout | undefined;
-  const arch = (app.runningUnderARM64Translation ? 'arm64' : process.arch) as Arch;
   const set = (next: UpdateState) => { state = next; notify(state); };
   const releasePath = (path: string) => config!.fixtureBase
     ? new URL(path, config!.fixtureBase).href
     : `https://github.com/${config!.repository}/releases/${path}`;
-  const archiveName = (value: ReleaseManifest) => `Pensive-${value.version}-mac-${arch}.zip`;
+  const archiveName = (value: ReleaseManifest) => `Pensive-${value.version}-mac-arm64.zip`;
   const archivePath = (value: ReleaseManifest) => join(cache, archiveName(value));
 
   async function fetchAsset(url: string, signal: AbortSignal): Promise<Response> {
@@ -93,7 +91,7 @@ export function createUpdates(profile: string, notify: (state: UpdateState) => v
   }
 
   async function validArchive(value: ReleaseManifest) {
-    const asset = value.assets[arch];
+    const asset = value.assets.arm64;
     try { return (await stat(archivePath(value))).size === asset.size && await hash(archivePath(value)) === asset.sha256; }
     catch { return false; }
   }
@@ -101,7 +99,7 @@ export function createUpdates(profile: string, notify: (state: UpdateState) => v
   async function download(value: ReleaseManifest) {
     const info = releaseState(value);
     if (await validArchive(value)) { set({ ...info, phase: 'ready', progress: 100 }); return; }
-    const asset = value.assets[arch];
+    const asset = value.assets.arm64;
     const filename = archivePath(value);
     const temporary = filename + '.' + randomBytes(8).toString('hex') + '.part';
     set({ ...info, phase: 'downloading', progress: 0 });
@@ -148,7 +146,7 @@ export function createUpdates(profile: string, notify: (state: UpdateState) => v
   }
 
   async function initialize() {
-    if (!app.isPackaged || process.platform !== 'darwin' || !['arm64', 'x64'].includes(arch)) return;
+    if (!app.isPackaged || process.platform !== 'darwin' || process.arch !== 'arm64') return;
     try {
       config = JSON.parse(await readFile(join(process.resourcesPath, 'pensive-release.json'), 'utf8')) as Configuration;
       if (!/^[\w.-]+\/[\w.-]+$/.test(config.repository) || !/^[A-Za-z0-9+/]{43}=$/.test(config.publicKey) ||
@@ -185,7 +183,7 @@ export function createUpdates(profile: string, notify: (state: UpdateState) => v
     const helper = join(staged, 'PensiveInstaller.app');
     const statusFile = join(cache, 'installer-status.json');
     const file = archivePath(value);
-    const asset = value.assets[arch];
+    const asset = value.assets.arm64;
     const server = createServer((request, response) => {
       const url = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/${token}`;
       if (request.method !== 'GET') { response.writeHead(405).end(); return; }

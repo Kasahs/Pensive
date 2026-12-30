@@ -1,15 +1,9 @@
-// Configures the public repository's tag-only release environment, protections, and Pages using an authenticated GitHub CLI.
+// Configures repository protections and Pages without accessing the local signing key.
 import { execFileSync } from 'node:child_process';
-import { createPrivateKey, createPublicKey } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const cli = process.env.PENSIVE_GH ?? 'gh';
-const { repository, publicKey } = JSON.parse(readFileSync('config/release.json', 'utf8'));
-const keyPath = '.release-keys/update.key';
-if (statSync(keyPath).mode & 0o077) throw new Error('Offline key permissions must be 0600.');
-const seed = readFileSync(keyPath, 'utf8').trim();
-const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(seed, 'base64')]), format: 'der', type: 'pkcs8' });
-if (createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64') !== publicKey) throw new Error('Offline release key does not match the packaged public key.');
+const { repository } = JSON.parse(readFileSync('config/release.json', 'utf8'));
 
 function api(path, method = 'GET', value = undefined, allowMissing = false) {
   try {
@@ -25,14 +19,6 @@ function api(path, method = 'GET', value = undefined, allowMissing = false) {
 
 const repo = api('');
 if (repo.private || repo.default_branch !== 'main' || !repo.permissions?.admin) throw new Error('GitHub admin access to the public Pensive main repository is required.');
-
-const existing = api('/environments/release', 'GET', undefined, true);
-if (existing && existing.protection_rules?.some(rule => rule.type !== 'branch_policy')) throw new Error('Existing release environment has custom protection rules. Preserve and review them before configuring it.');
-api('/environments/release', 'PUT', { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
-const policyPath = '/environments/release/deployment-branch-policies';
-const policies = api(policyPath).branch_policies ?? [];
-if (policies.some(policy => policy.name !== 'v*' || policy.type !== 'tag')) throw new Error('Existing release environment allows other refs. Review its deployment policies first.');
-if (!policies.length) api(policyPath, 'POST', { name: 'v*', type: 'tag' });
 
 const rulesets = api('/rulesets');
 const admin = [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }];
@@ -61,6 +47,4 @@ const pages = api('/pages', 'GET', undefined, true);
 if (!pages) api('/pages', 'POST', { build_type: 'workflow' });
 else if (pages.build_type !== 'workflow') api('/pages', 'PUT', { build_type: 'workflow' });
 
-// Use stdin so the Ed25519 seed is never placed in command-line arguments or logs.
-execFileSync(cli, ['secret', 'set', 'PENSIVE_UPDATE_SIGNING_KEY', '--env', 'release', '--repo', repository], { input: seed, stdio: ['pipe', 'inherit', 'inherit'] });
-process.stdout.write('Pensive release environment, repository rules, immutable releases, Pages and update signing are configured.\n');
+process.stdout.write('Pensive repository rules, immutable releases and Pages are configured.\n');

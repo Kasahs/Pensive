@@ -8,7 +8,7 @@ title Pensive desktop update components
 Person(reader, "Reader", "Approves installation")
 Container_Boundary(host, "Desktop host") {
   Component(updater, "Update controller", "updates.ts", "Fetches signed metadata, caches ZIP, owns update state")
-  Component(manifest, "Manifest verifier", "update-manifest.ts / Ed25519 / Zod", "Authenticates release policy and architecture metadata")
+  Component(manifest, "Manifest verifier", "update-manifest.ts / Ed25519 / Zod", "Authenticates release policy and arm64 ZIP metadata")
   Component(bridge, "Update bridge", "main.ts / preload.cts", "Trusted main-frame IPC")
 }
 Container(ui, "Desktop UI", "React", "Shows notes and consent")

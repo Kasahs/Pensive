@@ -39,7 +39,7 @@ Pensive is pre-launch, local-first macOS software for PDFs, EPUBs and cached web
 
 ## Build and verify
 
-Target Node.js 24.2+ on Apple silicon macOS. Release CI pins Node 24.24.0 LTS because Electron Packager's ZIP extraction is unreliable on Node 26.
+Target Node.js 24.2+ on Apple silicon macOS. The local release command pins Node 24.24.0 LTS because Electron Packager's ZIP extraction is unreliable on Node 26.
 
 ```sh
 npm ci
@@ -52,7 +52,7 @@ npm test
 - `npm run test:api` runs the headless process/API scenarios; `npm run test:ui` runs the Electron scenarios serially. Rebuild before tests so they exercise current sources. `PENSIVE_APP=/absolute/path/Reader.app npm run test:ui` verifies the packaged runtime.
 - Add a targeted E2E regression for an uncovered user-visible bug or changed contract. Confirm reload/reopen, failure/stop, integrity, and isolation cases relevant to the change. Do not claim manual live-agent, security or latency evaluation from fixture results.
 - Use `npm start -- --data-dir "/tmp/pensive-dev-profile"` during development. `npm run package:mac` rebuilds and ad-hoc signs `release/Pensive-darwin-arm64/Pensive.app`. If reviewing a Finder-launched package, rebuild and restart that exact app; updating `dist/` alone does not update the package.
-- Release tags must be stable, increasing versions on main. The GitHub workflow gates native Intel and arm64 builds with real E2E checks. Run the packaged update fixture with `PENSIVE_TEST_UPDATES=1 node --test --test-timeout=600000 test/updates.ui.e2e.mjs` when changing release or update behavior. Keep signing seeds out of Git, build jobs and package contents. See [release operations](docs/operations/ci-cd-plan.md).
+- Release tags must be stable, increasing versions on main. Use `npm run release -- X.Y.Z` on Apple silicon. Only arm64 is supported. Local E2E checks gate publication. Run the packaged update fixture with `PENSIVE_TEST_UPDATES=1 node --test --test-timeout=600000 test/updates.ui.e2e.mjs` when changing release or update behavior. Keep signing seeds out of Git, build jobs and package contents. See [release operations](docs/operations/ci-cd-plan.md).
 - Keep cold startup and common local-feedback performance goals from the specification: approximately 2 seconds to an interactive window and p95 under 100 ms for common local interactions. Measure actual interaction acknowledgement separately from intentional animation duration and provider latency.
 - DO NOT RUN E2E TESTS or REGRESSION TESTS AFTER EVERY CHANGE. If required, only run the relevent tests that could help identify issues caused by the specific change or help verify the change. When in doubt, wait for approval to run the entire test suite.
 

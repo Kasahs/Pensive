@@ -22,6 +22,7 @@
     "test:api": "node --test --test-concurrency=1 --test-timeout=90000 test/*.api.e2e.mjs",
     "test:ui": "node --test --test-concurrency=1 --test-timeout=90000 test/*.ui.e2e.mjs",
     "docs:diagrams": "node scripts/render-doc-diagrams.mjs",
+    "release": "node scripts/publish-release.mjs",
     "package:mac": "npm run build && node scripts/package-mac.mjs",
     "docs:dev": "npm run docs:diagrams && vitepress dev docs",
     "docs:build": "npm run docs:diagrams && vitepress build docs && node scripts/check-docs.mjs",

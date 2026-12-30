@@ -1,4 +1,4 @@
-// Builds ad-hoc-signed native or universal Pensive bundles and optional distributable assets.
+// Builds ad-hoc-signed Apple silicon Pensive bundles and optional distributable assets.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -15,7 +15,7 @@ const releaseVersion = process.env.PENSIVE_RELEASE_VERSION;
 const configurationFile = process.env.PENSIVE_RELEASE_CONFIG;
 const withUpdater = Boolean(releaseVersion);
 const version = releaseVersion ?? JSON.parse(await readFile('package.json', 'utf8')).version;
-if (!['arm64', 'x64', 'universal'].includes(arch) || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package architecture or release version.');
+if (process.arch !== 'arm64' || arch !== 'arm64' || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package architecture or release version.');
 const configuration = withUpdater ? JSON.parse(await readFile(configurationFile ?? 'config/release.json', 'utf8')) : undefined;
 const bundleID = configuration?.fixtureBase ? 'com.reader.desktop.update-fixture' : 'com.reader.desktop';
 if (configuration?.fixtureBase && !configurationFile) throw new Error('Fixture configuration is only allowed explicitly.');
@@ -29,8 +29,8 @@ const checksums = JSON.parse(await readFile('node_modules/electron/checksums.jso
 const temporary = await mkdtemp(join(tmpdir(), 'pensive-package-'));
 try {
   const zipDirectory = process.env.PENSIVE_ELECTRON_ZIP_DIR ?? process.env.READER_ELECTRON_ZIP_DIR ?? temporary;
-  for (const target of arch === 'universal' ? ['arm64', 'x64'] : [arch]) {
-    const filename = `electron-v${electronVersion}-darwin-${target}.zip`;
+  {
+    const filename = `electron-v${electronVersion}-darwin-${arch}.zip`;
     const zip = join(zipDirectory, filename);
     if (zipDirectory === temporary) {
       const response = await fetch(`https://github.com/electron/electron/releases/download/v${electronVersion}/${filename}`, { signal: AbortSignal.timeout(300000) });
@@ -84,18 +84,18 @@ try {
     await writeFile(join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${bundleID}.update-installer</string><key>CFBundleExecutable</key><string>PensiveInstaller</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>${version}</string><key>LSUIElement</key><true/></dict></plist>`);
-    exec('/usr/bin/xcrun', ['clang', `-DPENSIVE_BUNDLE_ID=@"${bundleID}"`, '-fobjc-arc', '-fblocks', '-O2', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-F', temporary, '-framework', 'Sparkle', '-framework', 'Cocoa', '-Wl,-rpath,@executable_path/../Frameworks', 'scripts/native/update-installer.m', '-o', join(contents, 'MacOS/PensiveInstaller')]);
+    exec('/usr/bin/xcrun', ['clang', `-DPENSIVE_BUNDLE_ID=@"${bundleID}"`, '-fobjc-arc', '-fblocks', '-O2', '-arch', 'arm64', '-mmacosx-version-min=13.0', '-F', temporary, '-framework', 'Sparkle', '-framework', 'Cocoa', '-Wl,-rpath,@executable_path/../Frameworks', 'scripts/native/update-installer.m', '-o', join(contents, 'MacOS/PensiveInstaller')]);
     await writeFile(join(resources, 'pensive-release.json'), JSON.stringify(configuration));
     sign(helper);
     verify(helper);
   }
   sign(bundle);
   verify(bundle);
-  exec('/usr/bin/lipo', [join(bundle, 'Contents/MacOS/Pensive'), '-verify_arch', ...(arch === 'universal' ? ['arm64', 'x86_64'] : [arch === 'x64' ? 'x86_64' : arch])]);
+  exec('/usr/bin/lipo', [join(bundle, 'Contents/MacOS/Pensive'), '-verify_arch', arch]);
   if (process.env.PENSIVE_RELEASE_ASSETS === '1') {
     const assets = join(output, 'assets');
     await mkdir(assets, { recursive: true });
-    if (arch !== 'universal') exec('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, join(assets, `Pensive-${version}-mac-${arch}.zip`)]);
+    exec('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, join(assets, `Pensive-${version}-mac-${arch}.zip`)]);
     const staging = join(temporary, 'dmg');
     await mkdir(staging);
     exec('/usr/bin/ditto', [bundle, join(staging, 'Pensive.app')]);
