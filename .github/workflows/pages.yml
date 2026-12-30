@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths: ['website/**', 'docs/**', 'scripts/*docs*', 'package*.json', '.github/workflows/pages.yml']
   workflow_dispatch:
+  workflow_run:
+    workflows: [Release Pensive]
+    types: [completed]
 permissions:
   contents: read
 concurrency:
@@ -11,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,6 +34,16 @@ jobs:
           xvfb-run -a npm run docs:build
           mkdir -p website/docs
           cp -R docs/.vitepress/dist/. website/docs/
+      - name: Offer installers only after the first stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -n "$latest" ]]; then
+            sed -i '/<!-- pending -->/,/<!-- end pending -->/d' website/index.html
+          else
+            sed -i '/<!-- released -->/,/<!-- end released -->/d' website/index.html
+          fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website

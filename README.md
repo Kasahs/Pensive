@@ -2,7 +2,13 @@
 
 Pensive is a local-first macOS app for PDFs, EPUBs and saved web articles, with passage notes and AI conversations through local Codex and Grok Build agents.
 
-## Start locally
+## Install on macOS 13 or later
+
+[Get Pensive for Mac](https://kasahs.github.io/Pensive/) · [Release notes and checksums](https://github.com/Kasahs/Pensive/releases)
+
+Open the downloaded DMG, drag Pensive into Applications, then open it from there. The universal download works on both Apple silicon and Intel. If macOS blocks the first launch, see the [installation guide](docs/getting-started/installation.md).
+
+## Build from source
 
 Apple silicon macOS, Node.js 24.2 or later and npm.
 
@@ -13,10 +19,6 @@ npm start -- --data-dir /tmp/pensive-dev-profile
 ```
 
 Package the local app with `npm run package:mac`. The package is at `release/Pensive-darwin-arm64/Pensive.app`.
-
-## Download and releases
-
-[Download Pensive](https://kasahs.github.io/Pensive/) or see [GitHub Releases](https://github.com/Kasahs/Pensive/releases). The first public release is pending GitHub setup. Tagged releases include Intel, Apple silicon, and universal builds with signed automatic updates.
 
 ## Documentation
 

@@ -39,7 +39,7 @@ git tag -a v0.1.2 -m "update: required"
 git push origin v0.1.2
 ```
 
-[pages.yml](https://github.com/Kasahs/Pensive/blob/main/.github/workflows/pages.yml) builds the existing VitePress docs and static download page on main. The download links always resolve to GitHub's latest stable release. The website chooses a native DMG when the browser supplies reliable architecture information, and defaults to the universal DMG for Safari and unknown browsers.
+[pages.yml](https://github.com/Kasahs/Pensive/blob/main/.github/workflows/pages.yml) builds the existing VitePress docs and static download page on main. The build shows source instructions until a stable release exists. A successful version release triggers a fresh Pages build. Download links target GitHub’s latest stable release. The website chooses a native DMG when the browser supplies reliable architecture information, and defaults to the universal DMG for Safari and unknown browsers.
 
 ## Tooling
 
