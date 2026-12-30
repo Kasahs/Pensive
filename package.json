@@ -34,7 +34,7 @@
     "dompurify": "^3.3.0",
     "highlight.js": "^11.11.1",
     "ipaddr.js": "^2.2.0",
-    "jsdom": "^29.0.0",
+    "jsdom": "^31.3.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
