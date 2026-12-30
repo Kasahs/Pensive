@@ -34,6 +34,6 @@ npm run docs:build
 npm run docs:preview
 ```
 
-The static site builds into `docs/.vitepress/dist/`. See the [build guide](docs/getting-started/building-from-source.md), [installation guide](docs/getting-started/installation.md), [release plan](docs/operations/ci-cd-plan.md), and [documentation conventions](CONTRIBUTING_DOCS.md).
+The static site builds into `docs/.vitepress/dist/`. See the [build guide](docs/getting-started/building-from-source.md), [installation guide](docs/getting-started/installation.md), [CI/CD guide](docs/operations/ci-cd-plan.md), and [documentation conventions](CONTRIBUTING_DOCS.md).
 
 Verify the application with `npm run check`, `npm run build` and `npm test`. All scenarios are end-to-end.

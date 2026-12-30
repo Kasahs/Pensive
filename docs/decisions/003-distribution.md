@@ -8,7 +8,7 @@ Hosted Apple silicon runner shortages prevented release checks from starting. Th
 
 ## Decision
 
-Run the native release checks, packaging and Ed25519 signing on the maintainer Mac. Publish the arm64 DMG, ZIP, signed update manifest and checksums to GitHub Releases. The website builds independently on a Linux runner. The release key stays local.
+Run the native release checks, packaging and Ed25519 signing on the maintainer Mac. Publish the arm64 DMG, ZIP, signed update manifest and checksums to GitHub Releases. The website builds from main on a Linux runner. Its stable download URL follows the latest GitHub release without a new deployment. The Pages environment rejected a tag-based deployment for v0.1.0. The release key stays local.
 
 ## Consequences
 

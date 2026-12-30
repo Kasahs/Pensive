@@ -8,7 +8,7 @@ How a reader's action becomes work in the UI, local service, stored library or A
 
 Pensive is a local-first macOS application for reading PDFs, reflowable EPUBs and cached web articles, making passage annotations and asking the user's installed Codex or Grok Build agent. Follow the stories in the left outline from opening the library to restoring it on another Mac. Each story includes the normal path, other cases the app handles, data and state changes, I/O, expensive computation, and design tradeoffs. Detailed module, API and schema references sit with the workflow that uses them.
 
-Pensive 0.1.0 · pre-launch · SQLite schema 5 · HTTP API v1 · ACP v1. The migrated reference cited historical checkpoints `9f3d51f` and `f3aa43b`. The current checkout before rebranding was `b092879`; the implementation checkpoint and E2E documentation correspond to `91c4921` and `c158f95` in its history. Source paths point to the checked-out repository. The [product specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef), [repository instructions](/contributing.md) and this file evolve together.
+Pensive 0.1.0 · Apple silicon · SQLite schema 5 · HTTP API v1 · ACP v1. The migrated reference cited historical checkpoints `9f3d51f` and `f3aa43b`. The current checkout before rebranding was `b092879`; the implementation checkpoint and E2E documentation correspond to `91c4921` and `c158f95` in its history. Source paths point to the checked-out repository. The [product specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef), [repository instructions](/contributing.md) and this file evolve together.
 
 **Design constraint.** A file's location is allowed to change independently of its notes. The service must keep the identity, passage anchors and transcript usable without the desktop and without an agent account. This constraint explains the SHA-256 identity, storage split, CLI and local API described in the stories.
 
@@ -43,4 +43,4 @@ Pensive 0.1.0 · pre-launch · SQLite schema 5 · HTTP API v1 · ACP v1. The mig
 
 ## Project status
 
-See [open work and design history](/decisions/history.md), the [product specification](/reference/product-specification.md), and the [release plan](/operations/ci-cd-plan.md).
+See [open work and design history](/decisions/history.md), the [product specification](/reference/product-specification.md), and the [CI/CD guide](/operations/ci-cd-plan.md).

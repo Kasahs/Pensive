@@ -4,7 +4,7 @@ title: "Installation and local operations"
 
 # Installation and local operations
 
-Public downloads are provided by the [Pensive website](https://kasahs.github.io/Pensive/) and [GitHub Releases](https://github.com/Kasahs/Pensive/releases) after the first tag completes.
+Public downloads are provided by the [Pensive website](https://kasahs.github.io/Pensive/) and [GitHub Releases](https://github.com/Kasahs/Pensive/releases).
 
 1. Download the Apple silicon DMG for macOS 13 or later. In About This Mac, look for an Apple M-series chip. Intel Macs are unsupported.
 2. Open the DMG and drag Pensive into Applications. Eject the DMG.

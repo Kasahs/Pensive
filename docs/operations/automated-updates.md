@@ -1,6 +1,6 @@
 # Automated updates
 
-Status: Implemented for tagged packages. The local developer package has the updater disabled. Public rollout is contingent on the [local Apple silicon release checks](./ci-cd-plan.md).
+Status: Implemented for tagged packages. The local developer package has the updater disabled. Public releases pass the [local Apple silicon release checks](./ci-cd-plan.md).
 
 ## Goals and update stages
 
@@ -31,4 +31,4 @@ Network and disk streaming, SHA-256 hashing, native verification and extraction 
 
 ## Open questions
 
-Validate live GitHub metadata/asset delivery, Gatekeeper approval and the Developer ID migration if adopted. See the [release pipeline](./ci-cd-plan.md) and [evaluation](./evaluation.md).
+The first release verified public metadata and a ZIP range read. Validate a full live upgrade, Gatekeeper approval and the Developer ID migration if adopted. See the [release pipeline](./ci-cd-plan.md) and [evaluation](./evaluation.md).

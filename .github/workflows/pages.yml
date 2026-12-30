@@ -4,8 +4,6 @@ on:
     branches: [main]
     paths: ['website/**', 'docs/**', 'scripts/*docs*', 'package*.json', '.github/workflows/pages.yml']
   workflow_dispatch:
-  release:
-    types: [published]
 permissions:
   contents: read
 concurrency:
@@ -32,16 +30,6 @@ jobs:
           xvfb-run -a npm run docs:build
           mkdir -p website/docs
           cp -R docs/.vitepress/dist/. website/docs/
-      - name: Offer installers only after the first stable release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
-          if [[ -n "$latest" ]]; then
-            sed -i '/<!-- pending -->/,/<!-- end pending -->/d' website/index.html
-          else
-            sed -i '/<!-- released -->/,/<!-- end released -->/d' website/index.html
-          fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website
