@@ -99,7 +99,7 @@ try {
       (node.tagName === 'FIGURE' && node.querySelector('img') && !node.parentElement?.closest('figure'))) ? [{ node, order }] : []);
 
   const article = new Readability(document.cloneNode(true) as Document, { maxElemsToParse: 45000 }).parse();
-  if (!article?.content || article.length == null || article.length < 100) throw new Error('Reader could not find a readable article on this page.');
+  if (!article?.content || article.length == null || article.length < 100) throw new Error('Pensive could not find a readable article on this page.');
   const output = document.createElement('div');
   output.innerHTML = article.content;
   const retained = new Map([...output.querySelectorAll('[data-reader-order]')].map(node => [Number(node.getAttribute('data-reader-order')), node]));
@@ -158,5 +158,5 @@ try {
   parentPort?.postMessage({ title: article.title?.trim() || new URL(url).hostname, byline: article.byline, excerpt: article.excerpt, html: clean, images });
   dom.window.close();
 } catch (error) {
-  parentPort?.postMessage({ error: error instanceof Error ? error.message : 'Reader could not extract the article.' });
+  parentPort?.postMessage({ error: error instanceof Error ? error.message : 'Pensive could not extract the article.' });
 }

@@ -1,4 +1,4 @@
-// Gives Reader's dialogs a native backdrop, focus handling, and light dismissal.
+// Gives Pensive's dialogs a native backdrop, focus handling, and light dismissal.
 import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 

@@ -94,7 +94,7 @@ export async function recordArticle(guest: WebContents) {
     // Wait for resources that finish just after the page's load event.
     await setTimeout(320);
     await Promise.allSettled([...pending]);
-    if (!responses.get(url)?.body) throw new Error('Reader could not cache the page. Try reloading it.');
+    if (!responses.get(url)?.body) throw new Error('Pensive could not cache the page. Try reloading it.');
     const bodies = new Map<string, Buffer>();
     const resources = [...responses.values()].map(({ body, ...resource }) => {
       if (body && resource.digest) bodies.set(resource.digest, body);

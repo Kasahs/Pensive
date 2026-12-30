@@ -17,7 +17,7 @@ const dockerfile = 'FROM alpine:3\nRUN echo "ready"';
 const htmlExample = '<section>\n  <script>alert("literal code")</script>\n</section>';
 const source = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-test('Reader preserves code source and language across different publisher widgets', async t => {
+test('Pensive preserves code source and language across different publisher widgets', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'reader-code-'));
   let service;
   t.after(async () => {
@@ -39,7 +39,7 @@ test('Reader preserves code source and language across different publisher widge
     <p>Seventh example.</p><pre>{"count": 42, "enabled": true}</pre>
     <p>Eighth example.</p><pre><code class="language-plaintext">nothing needs highlighting here</code></pre>
     <p>Ninth example.</p><div class="enlighter-default enlighter-l-js"><div class="enlighter-toolbar">EnlighterJS 3 Syntax Highlighter</div><div class="enlighter-code"><div class="enlighter"><div>let x = 2;</div></div><div class="enlighter-raw">let x = 2;</div></div></div>
-    <p>Tenth example.</p><table class="highlight highlight-source-typescript"><tbody><tr><td class="blob-num">1</td><td class="blob-code">const name: string = "Reader";</td></tr><tr><td class="blob-num">2</td><td class="blob-code">console.log(name);</td></tr></tbody></table>
+    <p>Tenth example.</p><table class="highlight highlight-source-typescript"><tbody><tr><td class="blob-num">1</td><td class="blob-code">const name: string = "Pensive";</td></tr><tr><td class="blob-num">2</td><td class="blob-code">console.log(name);</td></tr></tbody></table>
     <div class="ad-slot"><pre><code>SPONSORED CODE</code></pre></div>
     <p>The inline <code>count</code> is still part of this paragraph. The examples above are the article's actual content.</p></article></main></body></html>`;
   const url = 'https://example.com/code';
@@ -64,7 +64,7 @@ test('Reader preserves code source and language across different publisher widge
   const codes = [...doc.querySelectorAll('pre > code')];
   assert.deepEqual(codes.map(code => code.textContent), [
     cpp, python, rust, javascript, dockerfile, htmlExample, '{"count": 42, "enabled": true}', 'nothing needs highlighting here', 'let x = 2;',
-    'const name: string = "Reader";\nconsole.log(name);',
+    'const name: string = "Pensive";\nconsole.log(name);',
   ]);
   assert.deepEqual(codes.map(code => [...code.classList].find(name => name.startsWith('language-'))), [
     'language-cpp', 'language-python', 'language-rust', 'language-javascript', 'language-dockerfile', 'language-xml', 'language-json', 'language-plaintext', 'language-javascript', 'language-typescript',

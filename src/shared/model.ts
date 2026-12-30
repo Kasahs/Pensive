@@ -1,4 +1,4 @@
-// Shared data records for the Reader service and its clients.
+// Shared data records for the Pensive service and its clients.
 export type AgentId = 'codex' | 'grok';
 export type DocumentKind = 'pdf' | 'epub' | 'article';
 export type ReadingLayout = 'single' | 'spread' | 'scroll';

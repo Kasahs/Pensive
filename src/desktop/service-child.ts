@@ -8,6 +8,6 @@ void startService(profile).then(service => {
     if (message.data === 'stop') void service.close().then(() => process.exit(0));
   });
 }).catch(error => {
-  process.parentPort?.postMessage({ error: error instanceof Error ? error.message : 'Reader service failed to start.' });
+  process.parentPort?.postMessage({ error: error instanceof Error ? error.message : 'Pensive service failed to start.' });
   process.exit(1);
 });

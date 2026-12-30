@@ -21,7 +21,7 @@ async function recordResult<T>(response: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
   for await (const chunk of response) chunks.push(chunk as Buffer);
   const value = JSON.parse(Buffer.concat(chunks).toString()) as T & { error?: string };
-  if ((response.statusCode ?? 500) >= 400) throw new Error(value.error ?? 'Reader could not save this article.');
+  if ((response.statusCode ?? 500) >= 400) throw new Error(value.error ?? 'Pensive could not save this article.');
   return value;
 }
 

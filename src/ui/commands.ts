@@ -1,4 +1,4 @@
-// Describes Reader's commands and translates keyboard input into command IDs.
+// Describes Pensive's commands and translates keyboard input into command IDs.
 import { useCallback, useEffect, useRef } from 'react';
 
 const primary = navigator.platform.includes('Mac') ? 'Meta' : 'Control';

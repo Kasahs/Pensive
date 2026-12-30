@@ -1,4 +1,4 @@
-// Renders PDF.js link annotations and resolves their destinations for Reader's page controls.
+// Renders PDF.js link annotations and resolves their destinations for Pensive's page controls.
 import { AnnotationLayer, AnnotationType } from 'pdfjs-dist';
 import type { PageViewport, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { AnnotationLayerParameters } from 'pdfjs-dist/types/src/display/annotation_layer';

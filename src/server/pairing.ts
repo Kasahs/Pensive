@@ -63,16 +63,16 @@ export function revokeDevice(pairing: Pairing, id: string): void {
 
 export function verifyOrigin(pairing: Pairing, request: IncomingMessage): void {
   const origin = request.headers.origin;
-  if (origin && origin !== pairing.origin) fail(403, 'This browser origin is not paired with Reader.');
+  if (origin && origin !== pairing.origin) fail(403, 'This browser origin is not paired with Pensive.');
 }
 
 export function requireDevice(pairing: Pairing, request: IncomingMessage): string {
   verifyOrigin(pairing, request);
   const header = request.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
   const cookie = pairing.origin && request.headers.cookie?.match(/(?:^|;\s*)__Host-reader=([\w-]{43})(?:;|$)/)?.[1];
-  if (cookie && !header && !['GET', 'HEAD'].includes(request.method ?? '') && request.headers.origin !== pairing.origin) fail(403, 'Use the paired Reader origin for this action.');
+  if (cookie && !header && !['GET', 'HEAD'].includes(request.method ?? '') && request.headers.origin !== pairing.origin) fail(403, 'Use the paired Pensive origin for this action.');
   const token = header || cookie;
   const key = token && digest(token);
   for (const device of pairing.devices.values()) if (device.digest === key && device.expiresAt > Date.now()) return device.id;
-  return fail(401, 'Pair this device with Reader on the Mac first.');
+  return fail(401, 'Pair this device with Pensive on the Mac first.');
 }

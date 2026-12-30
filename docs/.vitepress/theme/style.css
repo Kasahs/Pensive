@@ -1,0 +1,24 @@
+/* Override these tokens to integrate the docs with a future site. */
+:root {
+  --pensive-doc-accent: #376c61;
+  --pensive-doc-highlight: #e5f0eb;
+  --pensive-doc-font: system-ui, -apple-system, sans-serif;
+  --vp-font-family-base: var(--pensive-doc-font);
+  --vp-c-brand-1: var(--pensive-doc-accent);
+  --vp-c-brand-2: #498176;
+  --vp-c-brand-soft: var(--pensive-doc-highlight);
+}
+.dark {
+  --pensive-doc-accent: #a5d6c8;
+  --pensive-doc-highlight: #243d38;
+  --vp-c-brand-2: #8fc1b1;
+}
+.doc-diagram { margin: 1.5rem 0; }
+.doc-diagram-scroll { overflow: auto; padding: 12px; border: 1px solid var(--vp-c-divider); border-radius: 10px; background: var(--vp-c-bg-soft); }
+.doc-diagram-scroll img { width: auto; max-width: 100%; height: auto; margin: 0 auto; display: block; }
+.doc-diagram .diagram-dark, .dark .doc-diagram .diagram-light { display: none; }
+.dark .doc-diagram .diagram-dark { display: block; }
+.doc-diagram figcaption { margin: .5rem 0; font-size: .85rem; }
+.doc-diagram details { margin-top: 8px; color: var(--vp-c-text-2); }
+.doc-diagram pre { overflow: auto; font-size: .85rem; }
+.vp-doc table { display: block; overflow-x: auto; }

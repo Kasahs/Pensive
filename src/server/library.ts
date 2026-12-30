@@ -26,11 +26,11 @@ async function identifyFile(path: string) {
   const header = Buffer.alloc(1024);
   try { await file.read(header, 0, header.length, 0); } finally { await file.close(); }
   const kind = extension === '.pdf' && header.includes(Buffer.from('%PDF-')) ? 'pdf' : extension === '.epub' && header[0] === 0x50 && header[1] === 0x4b ? 'epub' : undefined;
-  if (!kind) fail(400, 'Reader opens PDF and EPUB files.');
+  if (!kind) fail(400, 'Pensive opens PDF and EPUB files.');
   const digest = await fileDigest(path);
   const final = await stat(path);
   if (initial.mtimeMs !== final.mtimeMs || initial.size !== final.size || initial.ino !== final.ino) {
-    fail(409, 'The file changed while Reader was opening it. Try again.');
+    fail(409, 'The file changed while Pensive was opening it. Try again.');
   }
   return { kind, digest, size: final.size, mtime: final.mtimeMs, mime: kind === 'pdf' ? 'application/pdf' : 'application/epub+zip' };
 }
@@ -188,7 +188,7 @@ async function saveArticle(storage: Storage, article: { title: string; byline: s
 
 export async function openSample(storage: Storage): Promise<DocumentRecord> {
   const id = await saveArticle(storage, {
-    title: 'The art of paying attention', byline: 'Reader · Sample', excerpt: 'A short essay for trying highlights, notes, and conversations.',
+    title: 'The art of paying attention', byline: 'Pensive · Sample', excerpt: 'A short essay for trying highlights, notes, and conversations.',
     url: null, finalUrl: 'reader:sample-attention', images: [],
     html: `<p>There is a small pause just before a good question. The sentence is still in front of you, but you have stopped moving through it. Something did not quite fit, or something fit more neatly than you expected. That pause is often where the reading begins.</p>
 <p>A margin gives the pause somewhere to live. A mark is a promise to return. A note explains what felt worth keeping, even when the explanation is as small as “I disagree” or “This reminds me of the first chapter.”</p>

@@ -15,7 +15,7 @@ export function publicUrl(raw: string, base?: string): URL {
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port || !url.hostname.includes('.') || url.hostname.endsWith('.local')) {
     throw new Error('Enter a public HTTP or HTTPS article link.');
   }
-  if (ipaddr.isValid(url.hostname) && ipaddr.process(url.hostname).range() !== 'unicast') throw new Error('Reader imports from public web addresses.');
+  if (ipaddr.isValid(url.hostname) && ipaddr.process(url.hostname).range() !== 'unicast') throw new Error('Pensive imports from public web addresses.');
   url.hash = '';
   return url;
 }

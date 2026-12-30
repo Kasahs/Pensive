@@ -1,14 +1,14 @@
-# Reader repository instructions
+# Pensive repository instructions
 
 These instructions reflect the owner's product and engineering decisions across the Reader development sessions. Apply them throughout this repository.
 
 ## Project reference
 
-- Read [PROJECT.html](PROJECT.html) at the start of unfamiliar work. It is the living, self-contained product specification, architecture, component and state diagrams, storage/API contract, ACP design, build guide, and end-to-end evaluation reference.
-- [README.md](README.md) is the quick setup entry point. The [original Reader v1 specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef) is the product-level spec.
+- Read [docs/index.md](docs/index.md) and the affected feature story at the start of unfamiliar work. The documentation site contains the living architecture, state flows, storage/API and ACP contracts, build guide and evaluation record.
+- [README.md](README.md) is the quick setup entry point. The [original product specification](https://chatgpt.com/space/page_c371db3db9988191b9bb9ff373b98eef) is the product-level spec.
 - Verify current behavior in the source and built application. Keep implemented features, design intent, proposed work, and evidence from tests or benchmarks explicit.
 
-Reader is pre-launch, local-first macOS software for PDFs, EPUBs and cached web articles. It uses Electron, React and TypeScript, a shared standalone Node.js HTTP service and local ACP-based Codex and Grok Build agents. The service owns SQLite, files, application rules and agent lifetimes. A future client must be able to use the same service without Electron running.
+Pensive is pre-launch, local-first macOS software for PDFs, EPUBs and cached web articles. It uses Electron, React and TypeScript, a shared standalone Node.js HTTP service and local ACP-based Codex and Grok Build agents. The service owns SQLite, files, application rules and agent lifetimes. A future client must be able to use the same service without Electron running.
 
 ## Architecture and code
 
@@ -32,14 +32,14 @@ Reader is pre-launch, local-first macOS software for PDFs, EPUBs and cached web 
 ## Persistence, access and provider safety
 
 - Keep stable IDs, document-scoped asset/highlight/thread associations, note revision checks, and the verified atomic publication order for immutable content and database references. Use explicit versioned migrations for schema changes. Back up actual profiles before an intentional data repair; preserve IDs and links. The owner prefers correcting pre-launch invalid data (as with EPUB locators) over accumulating ad hoc legacy handling. Existing schema migrations are part of the durable profile contract.
-- Reader's SQLite transcript and associated local blobs are currently the authoritative portable history; the native ACP session ID/host is a resume mapping. The proposed single Reader project in Codex and native-authoritative chat history are future work. Verify provider support, history and backup semantics before changing this contract.
-- Reuse the user's local CLI authentication and enforce Reader's current read-only configuration/permission rejection. Do not expose arbitrary file or terminal capabilities over ACP or allow generated content access to the desktop bridge. The service, not the UI, owns streaming, persistence, stop and recovery.
+- Pensive's SQLite transcript and associated local blobs are currently the authoritative portable history; the native ACP session ID/host is a resume mapping. The proposed single Pensive project in Codex and native-authoritative chat history are future work. Verify provider support, history and backup semantics before changing this contract.
+- Reuse the user's local CLI authentication and enforce Pensive's current read-only configuration/permission rejection. Do not expose arbitrary file or terminal capabilities over ACP or allow generated content access to the desktop bridge. The service, not the UI, owns streaming, persistence, stop and recovery.
 - Preserve private Unix-socket ownership, loopback-only remote listener, device pairing/revocation and origin checks, local-only filesystem/configuration actions and document-scoped range/asset reads.
-- Never commit real profiles, document contents, tokens, provider credentials, CLI/native conversation stores, temporary test data, generated `dist/` or `release/` outputs. Exercise changes in disposable `--data-dir` profiles or the ignored `.reader-data/` directory inside the checkout. Any document fixture committed under `test/fixtures/` must be deliberately created for testing. Do not copy an actual profile's credentials into fixtures or documentation.
+- Never commit real profiles, document contents, tokens, provider credentials, CLI/native conversation stores, temporary test data, generated `dist/` or `release/` outputs. Exercise changes in disposable `--data-dir` profiles or the ignored `.pensive-data/` directory inside the checkout. Any document fixture committed under `test/fixtures/` must be deliberately created for testing. Do not copy an actual profile's credentials into fixtures or documentation.
 
 ## Build and verify
 
-Target Node.js 24.2+ on Apple silicon macOS.
+Target Node.js 24.2+ on Apple silicon macOS. Release CI pins Node 24.24.0 LTS because Electron Packager's ZIP extraction is unreliable on Node 26.
 
 ```sh
 npm ci
@@ -49,16 +49,18 @@ npm test
 ```
 
 - **End-to-end tests only.** All scenarios are `test/*.e2e.mjs`. API tests launch the built standalone CLI and exercise the HTTP contract and durable profile. UI tests launch the actual Electron application. Use deterministic publisher/ACP fixtures at external boundaries and temporary profiles; no unit tests, isolated helper/component test suites or mocked application/service implementations.
-- `npm run test:api` runs the headless process/API scenarios; `npm run test:ui` runs the Electron scenarios serially. Rebuild before tests so they exercise current sources. `READER_APP=/absolute/path/Reader.app npm run test:ui` verifies the packaged runtime.
+- `npm run test:api` runs the headless process/API scenarios; `npm run test:ui` runs the Electron scenarios serially. Rebuild before tests so they exercise current sources. `PENSIVE_APP=/absolute/path/Reader.app npm run test:ui` verifies the packaged runtime.
 - Add a targeted E2E regression for an uncovered user-visible bug or changed contract. Confirm reload/reopen, failure/stop, integrity, and isolation cases relevant to the change. Do not claim manual live-agent, security or latency evaluation from fixture results.
-- Use `npm start -- --data-dir "/tmp/reader-dev-profile"` during development. `npm run package:mac` rebuilds and ad-hoc signs `release/Reader-darwin-arm64/Reader.app`. If reviewing a Finder-launched package, rebuild and restart that exact app; updating `dist/` alone does not update the package.
+- Use `npm start -- --data-dir "/tmp/pensive-dev-profile"` during development. `npm run package:mac` rebuilds and ad-hoc signs `release/Pensive-darwin-arm64/Pensive.app`. If reviewing a Finder-launched package, rebuild and restart that exact app; updating `dist/` alone does not update the package.
+- Release tags must be stable, increasing versions on main. The GitHub workflow gates native Intel and arm64 builds with real E2E checks. Run the packaged update fixture with `PENSIVE_TEST_UPDATES=1 node --test --test-timeout=600000 test/updates.ui.e2e.mjs` when changing release or update behavior. Keep signing seeds out of Git, build jobs and package contents. See [release operations](docs/operations/ci-cd-plan.md).
 - Keep cold startup and common local-feedback performance goals from the specification: approximately 2 seconds to an interactive window and p95 under 100 ms for common local interactions. Measure actual interaction acknowledgement separately from intentional animation duration and provider latency.
+- DO NOT RUN E2E TESTS or REGRESSION TESTS AFTER EVERY CHANGE. If required, only run the relevent tests that could help identify issues caused by the specific change or help verify the change. When in doubt, wait for approval to run the entire test suite.
 
 ## Keep the living reference current
 
-Update `PROJECT.html` in the same change whenever product behavior, architecture, module boundaries, state flows, data/API/ACP contracts, tradeoffs, build steps or test coverage change. Update the linked product specification Page for user-visible and design decisions when available; if inaccessible, record the pending synchronization while keeping the repository reference accurate.
+Update the relevant feature, C4 views, ADR and evaluation pages under `docs/` in the same change whenever product behavior, architecture, module boundaries, state flows, data/API/ACP contracts, tradeoffs, build steps or test coverage change. Update the linked product specification Page for user-visible and design decisions when available; if inaccessible, record the pending synchronization while keeping the repository reference accurate.
 
-- The reference is a single portable HTML document. Preserve its searchable outline, adaptive theme, and source-linked diagrams. Edit Mermaid source in the matching `data-diagram-source` block and run `npm run docs:diagrams` to regenerate the inline SVGs. View and check the result. Keep viewing independent of a CDN.
+- The reference is a static, themeable VitePress site. Follow [CONTRIBUTING_DOCS.md](CONTRIBUTING_DOCS.md). Edit Markdown and Mermaid fences in the feature pages. Run `npm run docs:build` to validate diagrams and links, and inspect the static site. Keep assets local and preserve source links. Treat legacy identity contracts listed in the compatibility ADR as stable.
 - Organize the reference by reader journeys, from the action and user-visible outcome through UI state, application rules, storage, agents, and rendering. Cover the normal path and each handled failure or alternate case. Explain why a design choice exists, what it enables, and its cost or limitation close to that workflow.
 - Use the C4 model for architecture views (system context, containers, scoped components, selective code and deployment views) and numbered dynamic views for user stories. Reuse the named elements across levels. Give each diagram a scope/title, typed element descriptions, technology where applicable, directional relationship labels and its own key. Use supporting state, data and operation-flow diagrams for branch and persistence details. See [C4 notation](https://c4model.com/diagrams/notation).
 - Show actual data I/O and compute in the diagrams themselves. Identify DB reads/writes, synchronous filesystem metadata checks, full or ranged file reads, copies and flushes, local IPC, external network calls, and intensive parsing/hash/render work with the owning process or worker. Distinguish logical I/O from physical disk activity and actual measured results from review hypotheses. Keep technical contracts and source links with the story they support.

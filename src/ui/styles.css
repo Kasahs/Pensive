@@ -1,4 +1,4 @@
-/* Defines Reader’s macOS layout, reader paint boundaries, panel motion, typography and shared theme surfaces. */
+/* Defines Pensive’s macOS layout, reader paint boundaries, panel motion, typography and shared theme surfaces. */
 @import "tailwindcss";
 @source "../../node_modules/streamdown/dist";
 @theme inline {
@@ -18,6 +18,7 @@
 :root {
   color-scheme: light;
   font: 14px/1.48 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='m2.5 5 4.5 4.5L11.5 5' fill='none' stroke='%23666a60' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --pressed: color-mix(in srgb, var(--hover) 92%, var(--ink));
   --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--ink));
   --accent-pressed: color-mix(in srgb, var(--accent) 74%, var(--ink));
@@ -37,6 +38,7 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='m2.5 5 4.5 4.5L11.5 5' fill='none' stroke='%23a9afa1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --error: #ffc0ac; --error-background: #462c25;
   --shadow: 0 14px 34px #0004, 0 2px 7px #0004;
   --glass-glint: #ffffff0c;
@@ -47,6 +49,18 @@
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 button, input, select, textarea { font: inherit; }
 select { cursor: pointer; }
+/* Chromium's native chevron ignores text padding. Own the closed control's icon and spacing, while retaining the native picker and keyboard behavior. */
+select:where(:not([multiple]):is(:not([size]), [size="1"])) {
+  --select-inset: 8px;
+  --select-chevron-size: 14px;
+  appearance: none;
+  padding-inline: var(--select-inset) calc(2 * var(--select-inset) + var(--select-chevron-size));
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-size: var(--select-chevron-size);
+  background-position: right var(--select-inset) center;
+}
+select:dir(rtl) { background-position: left var(--select-inset) center; }
 select:disabled { cursor: default; opacity: .48; }
 :focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 3px; }
 button svg, .article-source svg { flex-shrink: 0; }
@@ -668,7 +682,7 @@ button.passage-location { --button-fg: var(--accent-ink); text-align: left; }
 .settings-actions { justify-content: flex-start; flex-wrap: wrap; }
 .setting-line { display: flex; justify-content: space-between; align-items: center; gap: 9px; border-bottom: 1px solid var(--line); padding: 8px 0; }
 .setting-line span, .settings-modal h3 { display: flex; align-items: center; gap: 7px; }
-.setting-line select { border: 1px solid var(--border); border-radius: 5px; padding: 3px 6px; }
+.setting-line select { border: 1px solid var(--border); border-radius: 5px; padding-block: 3px; }
 .theme-picker { padding: 14px 0 8px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: clamp(100px, 19vw, 122px) 1fr; gap: 9px 22px; align-items: center; }
 .tint-disc {
   position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%; touch-action: none; cursor: crosshair;
@@ -757,3 +771,8 @@ button.passage-location { --button-fg: var(--accent-ink); text-align: left; }
 :root[data-motion="reduced"] :is(.reading-workspace, .drawer-frame, .assistant-panel, .reading-titlebar, .epub-scroll, .reader-control-group, .reader-title, .reader-popover, .reader-contents, .reader-navigator, .recent-row, .sample-card) { transition: none; }
 :root[data-motion="reduced"] :is(.recent-row, .sample-card):active { scale: 1; }
 :root[data-motion="reduced"] :is(.reader-loading, .waiting-reply span, .article-reload[aria-busy="true"] svg, .selection-tools, .chat-highlight-popover, .modal[open]) { animation: none; }
+
+/* Release notes share the application's theme and stay scrollable in a small window. */
+.update-modal progress { width: 100%; }
+.update-changes { max-height: 36vh; overflow: auto; padding: 8px 0; }
+.update-changes pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,12 +1,13 @@
 {
-  "name": "reader-desktop",
-  "productName": "Reader",
+  "name": "pensive-desktop",
+  "productName": "Pensive",
   "version": "0.1.0",
   "private": true,
   "description": "A local-first reader for PDFs, EPUBs, and web articles.",
   "type": "module",
   "main": "dist/node/desktop/main.js",
   "bin": {
+    "pensive": "dist/node/server/cli.js",
     "reader": "dist/node/server/cli.js"
   },
   "engines": {
@@ -20,8 +21,11 @@
     "test": "node --test --test-concurrency=1 --test-timeout=90000 test/*.e2e.mjs",
     "test:api": "node --test --test-concurrency=1 --test-timeout=90000 test/*.api.e2e.mjs",
     "test:ui": "node --test --test-concurrency=1 --test-timeout=90000 test/*.ui.e2e.mjs",
-    "docs:diagrams": "node scripts/render-project-diagrams.mjs",
-    "package:mac": "npm run build && node scripts/package-mac.mjs"
+    "docs:diagrams": "node scripts/render-doc-diagrams.mjs",
+    "package:mac": "npm run build && node scripts/package-mac.mjs",
+    "docs:dev": "npm run docs:diagrams && vitepress dev docs",
+    "docs:build": "npm run docs:diagrams && vitepress build docs && node scripts/check-docs.mjs",
+    "docs:preview": "vitepress preview docs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.15.0",
@@ -54,7 +58,8 @@
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.0",
     "use-stick-to-bottom": "^1.1.0",
-    "vite": "^7.3.0"
+    "vite": "^7.3.0",
+    "vitepress": "1.6.4"
   },
   "overrides": {
     "@xmldom/xmldom": "^0.9.9"

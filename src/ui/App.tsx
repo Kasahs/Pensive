@@ -12,6 +12,8 @@ import { listenForDismissal } from './dismissal.js';
 import Library from './Library.js';
 import { createPalette, properties } from './theme/palette.js';
 import Modal from './Modal.js';
+import UpdateDialog from './UpdateDialog.js';
+import type { UpdateState } from '../shared/updates.js';
 import type { Jump, SelectionBox } from './reading/selection.js';
 import type { PassageAction } from './reading/ReadingPane.js';
 import { readingScrollBehavior, watchMotionPreference } from './reading/motion.js';
@@ -47,6 +49,20 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
   const [dragging, setDragging] = useState(false);
+  const [update, setUpdate] = useState<UpdateState>({ phase: 'disabled', currentVersion: '' });
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState('');
+  const criticalUpdate = update.phase === 'ready' && update.required;
+  const updateModal = updateOpen || (criticalUpdate && !dialog && !picker && !attachHighlight && !savingPassage);
+  useEffect(() => {
+    const stop = window.desktop.onUpdate(setUpdate);
+    void window.desktop.updateState().then(setUpdate);
+    return stop;
+  }, []);
+  useEffect(() => {
+    if (((update.phase === 'ready' && !update.required) || (update.phase === 'error' && update.version)) &&
+      dismissedUpdate !== update.version && !dialog && !picker && !attachHighlight && !savingPassage) setUpdateOpen(true);
+  }, [update, dismissedUpdate, dialog, picker, attachHighlight, savingPassage]);
   const activeId = useRef<string | undefined>(undefined);
   const lastDocumentId = useRef<string | undefined>(undefined);
   const openNonce = useRef(0);
@@ -284,7 +300,7 @@ export default function App() {
   }
 
   function dispatchCommand(id: CommandId) {
-    if (dialog || attachHighlight || !commandEnabled(id)) return;
+    if (dialog || attachHighlight || updateModal || !commandEnabled(id)) return;
     if (id !== 'searchDocuments' && id !== 'commandPalette') setPicker(null);
     commandHandlers[id]();
   }
@@ -307,7 +323,7 @@ export default function App() {
     if (file) { const path = window.desktop.filePath(file); if (path) void importFile(path); }
   }}>
     <style>{`:root{${properties(palettes.light)}}:root[data-theme="dark"]{${properties(palettes.dark)}}`}</style>
-    {!active && <header className="app-toolbar"><div className="app-brand"><BookMarked size={17} /><span>Reader</span></div>
+    {!active && <header className="app-toolbar"><div className="app-brand"><BookMarked size={17} /><span>Pensive</span></div>
       <div className="top-navigation"><button className="text-button" onClick={showLibrary}><LibraryBig size={15} /> Library</button><span className="toolbar-divider" /><button className="text-button toolbar-file" onClick={() => { void importFile(); }}><FolderOpen size={15} /><span>Open file</span></button><button className="text-button toolbar-link" onClick={() => setDialog('link')}><Link2 size={15} /><span>Open link</span></button></div>
       <div className="toolbar-end"><button className="icon-button" title="Search documents" aria-keyshortcuts={commandKeys('searchDocuments')} onClick={commandHandlers.searchDocuments}><Search size={17} /></button><button className="icon-button" title="Command palette" aria-keyshortcuts={commandKeys('commandPalette')} onClick={commandHandlers.commandPalette}><Command size={17} /></button><button className="icon-button" title="Settings" onClick={() => setDialog('settings')}><Settings2 size={17} /></button></div>
     </header>}
@@ -329,7 +345,22 @@ export default function App() {
     {notice && <div className={`notice ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}>{!notice.error && <Check size={16} />}<span>{notice.message}</span><button className="icon-button small" title="Dismiss message" onClick={() => setNotice(undefined)}><X size={15} /></button></div>}
     {picker === 'commands' && <CommandPalette run={runCommand} enabled={commandEnabled} onClose={() => setPicker(null)} />}
     {picker === 'documents' && <DocumentSearch documents={recent} loading={loading} onSelect={selectDocument} onClose={() => setPicker(null)} />}
-    {dialog === 'settings' && <Suspense fallback={null}><Settings settings={settings} onChange={setSettings} onClose={() => setDialog(null)} /></Suspense>}
+    {dialog === 'settings' && <Suspense fallback={null}><Settings settings={settings} onChange={setSettings} onClose={() => setDialog(null)} update={update} onUpdates={() => { setDialog(null); setUpdateOpen(true); void window.desktop.checkForUpdates(); }} /></Suspense>}
+    {updateModal && <UpdateDialog state={update} onClose={() => { setUpdateOpen(false); setDismissedUpdate(update.version ?? ''); }}
+      onInstall={async () => {
+        ++openNonce.current;
+        activeId.current = undefined;
+        flushSync(() => setActive(undefined));
+        await Promise.all(positionSaves.current.values());
+        await window.desktop.installUpdate();
+      }}
+      onQuit={async () => {
+        ++openNonce.current;
+        activeId.current = undefined;
+        flushSync(() => setActive(undefined));
+        await Promise.all(positionSaves.current.values());
+        await window.desktop.quitForUpdate();
+      }} />}
     {active && attachHighlight && <Modal title="Add to chat" className="link-modal" onClose={() => { if (!attaching) setAttachHighlight(undefined); }}>
       <header><h2>Add to chat</h2><button className="icon-button" title="Close chat picker" disabled={attaching} onClick={() => setAttachHighlight(undefined)}><X size={18} /></button></header>
       <div className="attach-chat-list" aria-label="Chats for this document">

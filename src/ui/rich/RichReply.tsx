@@ -71,8 +71,8 @@ function ComponentFrame({ code }: { code: string }) {
         void window.desktop.widgetIsolated(token).then(ok => {
           if (!alive) return;
           if (ok) { isolated = true; mount(); }
-          else setProblem('Reader could not isolate this component');
-        }).catch(() => setProblem('Reader could not isolate this component'));
+          else setProblem('Pensive could not isolate this component');
+        }).catch(() => setProblem('Pensive could not isolate this component'));
       } else if (event.data.kind === 'size' && typeof event.data.height === 'number') setHeight(Math.max(45, Math.min(620, event.data.height)));
       else if (event.data.kind === 'mounted') { setRendered(true); clearTimeout(timeout); }
       else if (event.data.kind === 'error') setProblem((event.data.message ?? 'Component preview failed').slice(0, 160));

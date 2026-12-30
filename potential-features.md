@@ -1,0 +1,4 @@
+- [ ] images and illustrations in both boooks and links should be maximizable to the whole screen and user should be able to zoom in and out.
+- [ ] Selection should not just be text based but user should be able clip the screen and use that as a highlight. Like newspaper clippings. Also it should be clear how much progress has been made through a book or a web article or a pdf
+- [ ] if I try to refer to a different section of a book or article I often loose my original spot in the book and have to figure my way there. Maybe some sort of jump list. Also maybe the progress bar or scroll bar can show indicators for highlights notes and book marks in the book. Kinda like code editors show for bugs.
+- [ ]

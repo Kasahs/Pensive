@@ -132,7 +132,7 @@ export default function ArticleView({ document: item, colours, highlights, event
     const { anchor, quote } = events.jump.highlight;
     if (anchor.kind !== 'article') return;
     const range = markedRange(content.current, anchor.start, anchor.end, quote, events.jump.highlight);
-    if (!range) { events.onMissing('Reader could not place this highlight. Its saved quote and notes are still available.'); return; }
+    if (!range) { events.onMissing('Pensive could not place this highlight. Its saved quote and notes are still available.'); return; }
     const bounding = scroll.current.getBoundingClientRect();
     scroll.current.scrollTo({ top: scroll.current.scrollTop + range.getBoundingClientRect().top - bounding.top - 100, behavior: readingScrollBehavior() });
   }, [events.jump, clean]); // The jump request identifies a navigation action, independent of feedback callbacks.
@@ -153,7 +153,7 @@ export default function ArticleView({ document: item, colours, highlights, event
   return <div className="reading-scroll article-scroll" ref={scroll}>
       <style>{readingStyles}</style>
       {problem ? <div className="reader-message" role="alert">{problem}</div> : !clean ? <div className="reader-message reader-loading">Opening article…</div> : <article className="article-sheet" style={{ '--reading-size': String(scale) } as React.CSSProperties}>
-        <header className="article-heading"><div className="article-source">{item.url ? new URL(item.url).hostname.replace(/^www\./, '') : 'Reader sample'}</div><h1>{item.title}</h1>{item.byline && <p className="article-byline">{item.byline}</p>}</header>
+        <header className="article-heading"><div className="article-source">{item.url ? new URL(item.url).hostname.replace(/^www\./, '') : 'Pensive sample'}</div><h1>{item.title}</h1>{item.byline && <p className="article-byline">{item.byline}</p>}</header>
         <div ref={content} className="article-body" onMouseUp={select} onKeyUp={select} onPointerMove={event => {
           const { clientX: x, clientY: y, buttons } = event;
           const mark = buttons ? undefined : marks.current.findLast(({ range }) => containsPoint(range.getClientRects(), x, y));

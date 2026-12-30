@@ -1,4 +1,4 @@
-// Starts the built Reader CLI and keeps each end-to-end service lifecycle bounded.
+// Starts the built Pensive CLI and keeps each end-to-end service lifecycle bounded.
 import { execFile, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -19,10 +19,10 @@ export async function launchReader(profile, { port, origin } = {}) {
 
   child.stderr.setEncoding('utf8').on('data', text => { stderr = (stderr + text).slice(-16000); });
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Reader did not start: ${stderr}`)), 12000);
+    const timer = setTimeout(() => reject(new Error(`Pensive did not start: ${stderr}`)), 12000);
     child.stdout.setEncoding('utf8').on('data', text => {
       stdout = (stdout + text).slice(-16000);
-      const socket = /^Reader is ready at ([^\r\n]+)\r?\n/m.exec(stdout)?.[1];
+      const socket = /^Pensive is ready at ([^\r\n]+)\r?\n/m.exec(stdout)?.[1];
       const listener = /^Authenticated API on http:\/\/127\.0\.0\.1:(\d+)\r?\n/m.exec(stdout)?.[1];
       if (!socket || (port !== undefined && !listener)) return;
       clearTimeout(timer);
@@ -31,7 +31,7 @@ export async function launchReader(profile, { port, origin } = {}) {
     child.once('error', error => { clearTimeout(timer); reject(error); });
     void exited.then(({ code, signal }) => {
       clearTimeout(timer);
-      reject(new Error(`Reader exited before becoming ready (${code ?? signal}): ${stderr}`));
+      reject(new Error(`Pensive exited before becoming ready (${code ?? signal}): ${stderr}`));
     });
   });
 
@@ -42,9 +42,9 @@ export async function launchReader(profile, { port, origin } = {}) {
       if (!result) {
         child.kill('SIGKILL');
         await exited;
-        throw new Error(`Reader did not shut down cleanly: ${stderr}`);
+        throw new Error(`Pensive did not shut down cleanly: ${stderr}`);
       }
-      if (result.code !== 0) throw new Error(`Reader exited with ${result.code ?? result.signal}: ${stderr}`);
+      if (result.code !== 0) throw new Error(`Pensive exited with ${result.code ?? result.signal}: ${stderr}`);
     })();
   }
 

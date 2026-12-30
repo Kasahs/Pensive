@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Supplies deterministic ACP updates for Reader’s transport and reply rendering checks.
+// Supplies deterministic ACP updates for Pensive’s transport and reply rendering checks.
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -62,7 +62,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (waiting) active = id;
     else {
       reply(id, { stopReason: 'end_turn' });
-      const question = text.match(/^Reader’s question: (.+)$/m)?.[1];
+      const question = text.match(/^Pensive’s question: (.+)$/m)?.[1];
       if (question && !titled.has(params.sessionId)) {
         titled.add(params.sessionId);
         setTimeout(() => update(params.sessionId, { sessionUpdate: 'session_info_update', title: `Reading chat: ${question}` }), 100);

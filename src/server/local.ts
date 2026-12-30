@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export function defaultProfile(): string {
+  // Preserve the original profile location so the rebranded app opens existing libraries.
   return join(homedir(), 'Library', 'Application Support', 'Reader');
 }
 
@@ -15,7 +16,7 @@ export function profileSocket(profile: string): string {
   const folder = join('/tmp', `reader-${user}`);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const info = lstatSync(folder);
-  if (!info.isDirectory() || info.uid !== user || (info.mode & 0o077)) throw new Error('Reader’s local socket directory must be private to this user.');
+  if (!info.isDirectory() || info.uid !== user || (info.mode & 0o077)) throw new Error('Pensive’s local socket directory must be private to this user.');
   const digest = createHash('sha256').update(resolve(profile)).digest('hex').slice(0, 28);
   // macOS limits the length of Unix socket names even when the profile path is long.
   return join(folder, `${digest}.sock`);
@@ -37,6 +38,6 @@ export async function localJson<T>(socket: string, path: string, method = 'GET',
   const parts: Buffer[] = [];
   for await (const part of response) parts.push(part as Buffer);
   const value = JSON.parse(Buffer.concat(parts).toString('utf8')) as T & { error?: string };
-  if ((response.statusCode ?? 500) >= 400) throw new Error(value.error ?? 'The Reader service returned an error.');
+  if ((response.statusCode ?? 500) >= 400) throw new Error(value.error ?? 'The Pensive service returned an error.');
   return value;
 }

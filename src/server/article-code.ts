@@ -1,4 +1,4 @@
-// Normalizes publisher code widgets to their original source and applies Reader's own syntax highlighting.
+// Normalizes publisher code widgets to their original source and applies Pensive's own syntax highlighting.
 import { createRequire } from 'node:module';
 import type { HLJSApi, LanguageFn } from 'highlight.js';
 
@@ -158,7 +158,7 @@ export function normalizeArticleCode(document: Document): void {
 }
 
 export function highlightArticleCode(root: Element): void {
-  // Source-site classes must not survive the cleanup. Only generated syntax classes enter Reader's HTML.
+  // Source-site classes must not survive the cleanup. Only generated syntax classes enter Pensive's HTML.
   for (const node of root.querySelectorAll('[class]')) node.removeAttribute('class');
   for (const pre of root.querySelectorAll('pre')) {
     const raw = pre.textContent ?? '';

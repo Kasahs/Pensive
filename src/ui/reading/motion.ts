@@ -1,4 +1,4 @@
-// Resolves Reader's motion preference for UI transitions and programmatic scrolling.
+// Resolves Pensive's motion preference for UI transitions and programmatic scrolling.
 import type { Settings } from '../../shared/model.js';
 
 export function watchMotionPreference(preference: Settings['motion']): () => void {

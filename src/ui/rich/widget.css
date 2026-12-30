@@ -1,4 +1,4 @@
-/* Gives isolated widgets the Reader color scheme while keeping their layout self-contained. */
+/* Gives isolated widgets the Pensive color scheme while keeping their layout self-contained. */
 :root { color-scheme: light; color: #262823; background: #fffdf8; font: 14px -apple-system, BlinkMacSystemFont, sans-serif; }
 :root[data-theme="dark"] { color-scheme: dark; color: #eeeae1; background: #232723; }
 body { margin: 0; }

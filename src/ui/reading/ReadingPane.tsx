@@ -160,7 +160,7 @@ export default function ReadingPane({ palette, detail, events, selection, onActi
   return <section className="reading-pane" aria-label="Reading pane" data-layout={layout} data-format={document.kind} data-web-article={webArticle || undefined}
     onPointerLeave={() => setHover(null)} onScrollCapture={() => setHover(null)}>
     <header className="reading-titlebar" aria-hidden={!headerVisible} inert={!headerVisible}>
-      <div className="reader-control-group reader-control-start" role="group" aria-label="Reader navigation">
+      <div className="reader-control-group reader-control-start" role="group" aria-label="Pensive navigation">
         <button className="icon-button" aria-label="Back to library" title="Back to library" aria-keyshortcuts={commandKeys('backToLibrary')} onClick={actions.library}><ArrowLeft size={17} /></button>
         <button ref={contentsButton} className="icon-button" aria-expanded={contentsOpen} aria-controls="reader-contents" aria-label="Contents" title="Contents" aria-keyshortcuts={commandKeys('toggleLeftSidebar')}
           onClick={() => { actions.toggleContents(); setMenu(undefined); }}><ListTree size={17} /></button>

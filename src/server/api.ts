@@ -1,4 +1,4 @@
-// Validates the Reader HTTP contract and routes commands, file ranges, and event streams.
+// Validates the Pensive HTTP contract and routes commands, file ranges, and event streams.
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
@@ -52,7 +52,7 @@ async function input<T>(request: IncomingMessage, schema: z.ZodType<T>, limit = 
   let parsed: unknown;
   try { parsed = JSON.parse(bytes.toString('utf8') || '{}'); } catch { fail(400, 'This request is not valid JSON.'); }
   const result = schema.safeParse(parsed);
-  if (!result.success) fail(400, result.error.issues[0]?.path.length ? `Check the ${result.error.issues[0].path.join(' ')} field.` : 'Check the Reader request.');
+  if (!result.success) fail(400, result.error.issues[0]?.path.length ? `Check the ${result.error.issues[0].path.join(' ')} field.` : 'Check the Pensive request.');
   return result.data;
 }
 
@@ -62,17 +62,17 @@ function json(response: ServerResponse, value: unknown, status = 200): void {
 }
 
 function localOnly(local: boolean): void {
-  if (!local) fail(403, 'Make this change from Reader on the Mac.');
+  if (!local) fail(403, 'Make this change from Pensive on the Mac.');
 }
 
 export async function handle(api: Api, request: IncomingMessage, response: ServerResponse, local: boolean): Promise<void> {
   try { await route(api, request, response, local); }
   catch (error) {
     if (response.headersSent) { response.destroy(); return; }
-    const message = error instanceof Error ? error.message : 'Reader could not complete the request.';
+    const message = error instanceof Error ? error.message : 'Pensive could not complete the request.';
     const status = error && typeof error === 'object' && 'status' in error && typeof error.status === 'number' ? error.status : 500;
-    if (status >= 500) process.stderr.write(`Reader API ${request.method ?? ''}: ${message}\n`);
-    json(response, { error: status >= 500 && !local ? 'Reader could not complete the request.' : message }, status);
+    if (status >= 500) process.stderr.write(`Pensive API ${request.method ?? ''}: ${message}\n`);
+    json(response, { error: status >= 500 && !local ? 'Pensive could not complete the request.' : message }, status);
   }
 }
 
@@ -81,11 +81,11 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
   const method = request.method ?? 'GET';
   const url = new URL(request.url ?? '/', 'http://reader.invalid');
   const [version, resource, id, action, key, ...extra] = url.pathname.slice(1).split('/');
-  if (version !== 'v1' || extra.length) fail(404, 'Reader API route not found.');
+  if (version !== 'v1' || extra.length) fail(404, 'Pensive API route not found.');
   if (!local && resource === 'pair' && !id && method === 'POST') {
     verifyOrigin(pairing, request);
     const data = await input(request, z.object({ code: z.string().regex(/^[\w-]{32}$/), name: z.string().trim().min(1).max(80), browser: z.boolean().optional() }));
-    if (data.browser && (!pairing.origin || request.headers.origin !== pairing.origin)) fail(403, 'Open Reader from its paired HTTPS origin.');
+    if (data.browser && (!pairing.origin || request.headers.origin !== pairing.origin)) fail(403, 'Open Pensive from its paired HTTPS origin.');
     const paired = pairDevice(pairing, data.code, data.name);
     if (data.browser) {
       response.setHeader('Set-Cookie', `__Host-reader=${paired.token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=7776000`);
@@ -234,7 +234,7 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
     localOnly(local);
     const { destination } = await input(request, z.object({ destination: filePath }));
     try { await exportLibrary(storage, destination); }
-    catch (error) { fail(409, error instanceof Error ? error.message : 'Reader could not export the library.'); }
+    catch (error) { fail(409, error instanceof Error ? error.message : 'Pensive could not export the library.'); }
     json(response, { destination }); return;
   }
   if (resource === 'pair' && !id && method === 'POST') { localOnly(local); json(response, issuePairingCode(pairing), 201); return; }
@@ -247,7 +247,7 @@ async function route(api: Api, request: IncomingMessage, response: ServerRespons
       json(response, { revoked: true }); return;
     }
   }
-  fail(404, 'Reader API route not found.');
+  fail(404, 'Pensive API route not found.');
 }
 
 function subscribe(api: Api, request: IncomingMessage, response: ServerResponse, events: EventEmitter, name: string, device: string | undefined, initial?: ThreadEvent): void {

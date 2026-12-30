@@ -7,9 +7,9 @@ import electronPath from 'electron';
 import { _electron } from 'playwright';
 
 export async function desktop(t, args = []) {
-  const folder = await mkdtemp(join(tmpdir(), 'reader-'));
+  const folder = await mkdtemp(join(tmpdir(), 'pensive-'));
   const profile = join(folder, 'profile');
-  const packaged = process.env.READER_APP;
+  const packaged = process.env.PENSIVE_APP ?? process.env.READER_APP;
   const root = fileURLToPath(new URL('../../', import.meta.url));
   let app;
   t.after(async () => {
@@ -19,7 +19,7 @@ export async function desktop(t, args = []) {
 
   async function launch() {
     app = await _electron.launch({
-      executablePath: packaged ? join(packaged, 'Contents', 'MacOS', 'Reader') : electronPath,
+      executablePath: packaged ? join(packaged, 'Contents', 'MacOS', 'Pensive') : electronPath,
       args: [...(packaged ? [] : [root]), '--data-dir', profile, ...args],
     });
     const page = await app.firstWindow();

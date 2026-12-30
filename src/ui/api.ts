@@ -1,4 +1,5 @@
-// Talks to Reader’s local HTTP contract and exposes only the desktop actions used by views.
+// Talks to Pensive’s local HTTP contract and exposes only the desktop actions used by views.
+import type { UpdateState } from '../shared/updates.js';
 import type { DocumentDetail, DocumentRecord } from '../shared/model.js';
 
 declare global {
@@ -14,6 +15,11 @@ declare global {
       startArticle(guestId: number, id: string): Promise<void>;
       cacheArticle(id: string, reload: boolean, width: number, height: number): Promise<DocumentRecord>;
       prepareArticle(id: string, width: number, height: number): Promise<DocumentRecord>;
+      updateState(): Promise<UpdateState>;
+      checkForUpdates(): Promise<void>;
+      installUpdate(): Promise<void>;
+      quitForUpdate(): Promise<void>;
+      onUpdate(callback: (state: UpdateState) => void): () => void;
       onAction(callback: (action: string, path?: string) => void): () => void;
     };
   }
@@ -25,7 +31,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error ?? 'Reader could not complete the request.');
+  if (!response.ok) throw new Error(value.error ?? 'Pensive could not complete the request.');
   return value as T;
 }
 
@@ -45,4 +51,4 @@ export function openLink(href: string): void {
   if (url) void window.desktop.openExternal(url.href);
 }
 
-export function errorText(error: unknown): string { return error instanceof Error ? error.message : 'Reader could not complete the action.'; }
+export function errorText(error: unknown): string { return error instanceof Error ? error.message : 'Pensive could not complete the action.'; }

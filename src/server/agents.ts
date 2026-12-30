@@ -117,7 +117,7 @@ async function launch(agents: Agents, id: AgentId): Promise<RunningAgent> {
   let running: RunningAgent | undefined;
   try {
     const info = await connection.agent.request('initialize', {
-      protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'reader', title: 'Reader', version: '0.1.0' },
+      protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'pensive', title: 'Pensive', version: '0.1.0' },
     }, { cancellationSignal: AbortSignal.timeout(16000), stopWaitingOnCancel: true });
     if (info.protocolVersion !== 1) throw new Error(`${agentNames[id]} returned an incompatible ACP protocol version.`);
     running = { child, connection, info, updates, sessions: new Map() };
@@ -178,7 +178,7 @@ export async function readingSession(agents: Agents, id: AgentId, savedId?: stri
         agent.sessions.set(savedId, typeof model === 'string' ? model : undefined);
         agents.needsLogin.delete(id);
         return { agent, sessionId: savedId, resumed: true, model: agent.sessions.get(savedId) };
-      } catch { /* The persistent Reader transcript can start a fresh session. */ }
+      } catch { /* The persistent Pensive transcript can start a fresh session. */ }
     }
     const created = await connection.agent.request<NewSessionResponse, NewSessionRequest>('session/new', settings, { cancellationSignal: AbortSignal.timeout(20000), stopWaitingOnCancel: true });
     await setReadingMode(connection, id, created.sessionId, created);
@@ -189,7 +189,7 @@ export async function readingSession(agents: Agents, id: AgentId, savedId?: stri
   } catch (error) {
     if (isAuthError(error)) {
       agents.needsLogin.add(id);
-      throw new Error(id === 'grok' ? 'Grok Build needs sign-in. Run grok login on this Mac, then resend your question.' : 'Codex needs sign-in. Connect your ChatGPT account in Reader Settings, then resend.');
+      throw new Error(id === 'grok' ? 'Grok Build needs sign-in. Run grok login on this Mac, then resend your question.' : 'Codex needs sign-in. Connect your ChatGPT account in Pensive Settings, then resend.');
     }
     throw error;
   }

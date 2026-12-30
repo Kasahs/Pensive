@@ -6,10 +6,11 @@ import type { AgentId, AgentStatus, Settings as Config } from '../shared/model.j
 import { api, errorText } from './api.js';
 import Modal from './Modal.js';
 import ThemePicker from './theme/ThemePicker.js';
+import type { UpdateState } from '../shared/updates.js';
 
 interface Device { id: string; name: string; expiresAt: number }
 
-export default function Settings({ settings, onChange, onClose }: { settings: Config; onChange(config: Config): void; onClose(): void }) {
+export default function Settings({ settings, onChange, onClose, update, onUpdates }: { settings: Config; onChange(config: Config): void; onClose(): void; update: UpdateState; onUpdates(): void }) {
   const [status, setStatus] = useState<Partial<Record<AgentId, AgentStatus>>>({});
   const [error, setError] = useState('');
   const [pending, setPending] = useState<AgentId>();
@@ -59,13 +60,14 @@ export default function Settings({ settings, onChange, onClose }: { settings: Co
     finally { setPending(undefined); await refresh().catch(() => undefined); }
   }
 
-  return <Modal title="Reader settings" className="settings-modal" onClose={onClose}>
-      <header><div><h2>Settings</h2><p>Reader on this Mac</p></div><button className="icon-button" title="Close settings" onClick={onClose}><X size={18} /></button></header>
+  return <Modal title="Pensive settings" className="settings-modal" onClose={onClose}>
+      <header><div><h2>Settings</h2><p>Pensive on this Mac</p></div><button className="icon-button" title="Close settings" onClick={onClose}><X size={18} /></button></header>
       {error && <div className="panel-error" role="alert">{error}</div>}
       <div className="setting-line"><span><Monitor size={17} /> Appearance</span><select aria-label="Appearance" autoFocus value={settings.theme} onChange={event => { void save({ ...settings, theme: event.target.value as Config['theme'] }); }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
       <ThemePicker tint={settings.tint} onChange={tint => { void save({ ...settings, tint }); }} />
       <div className="setting-line"><label htmlFor="motion">Animations</label><select id="motion" value={settings.motion} onChange={event => { void save({ ...settings, motion: event.target.value as Config['motion'] }); }}><option value="system">System</option><option value="full">Full motion</option><option value="reduced">Reduced motion</option></select></div>
       <div className="setting-line"><label htmlFor="default-agent">Default agent</label><select id="default-agent" value={settings.agent} onChange={event => { void save({ ...settings, agent: event.target.value as AgentId }); }}><option value="codex">Codex</option><option value="grok">Grok Build</option></select></div>
+      {update.phase !== 'disabled' && <div className="setting-line"><span>Pensive {update.currentVersion}</span><button className="button small" onClick={onUpdates}>Check for updates</button></div>}
       <h3>Local agents</h3>
       {(['codex', 'grok'] as const).map(agent => {
         const state = status[agent];
@@ -75,7 +77,7 @@ export default function Settings({ settings, onChange, onClose }: { settings: Co
           <div className="settings-actions"><button className="button small" onClick={() => { void setPath(agent); }}><FolderOpen size={14} /> Choose executable</button><button className="button small" disabled={!state?.found || pending !== undefined} onClick={() => { void test(agent, 'test'); }}>{pending === agent ? 'Connecting…' : 'Test connection'}</button>{agent === 'codex' && state?.needsLogin && <button className="button small" disabled={pending !== undefined} onClick={() => { void test(agent, 'login'); }}>Sign in</button>}</div>
         </div>;
       })}
-      <h3><ShieldCheck size={16} /> Paired devices</h3><p className="setting-hint">Device codes are used with Reader’s authenticated headless connection.</p>
+      <h3><ShieldCheck size={16} /> Paired devices</h3><p className="setting-hint">Device codes are used with Pensive’s authenticated headless connection.</p>
       {devices.map(device => <div className="setting-line" key={device.id}><span>{device.name}</span><button className="text-button" onClick={() => { void api(`/devices/${device.id}`, 'DELETE').then(refresh).catch(failure => setError(errorText(failure))); }}>Revoke</button></div>)}
       {pairCode && <code className="pair-code" title="Single-use code, expires in three minutes">{pairCode}</code>}
       <button className="button small" onClick={() => { void api<{ code: string }>('/pair', 'POST').then(value => setPairCode(value.code)).catch(failure => setError(errorText(failure))); }}>Create pairing code</button>

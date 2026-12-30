@@ -26,7 +26,7 @@ export function openStorage(root: string): Storage {
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0);
   if (version > schemaVersion) {
     db.close();
-    throw new Error('This library was created by a newer version of Reader.');
+    throw new Error('This library was created by a newer version of Pensive.');
   }
   if (version === 0) db.exec(`
     BEGIN;
@@ -214,7 +214,7 @@ export function recoverTurns(storage: Storage): void {
   transaction(storage, () => {
     for (const row of rows) {
       const turn = JSON.parse(String(row.record)) as Turn;
-      writeTurn(storage, { ...turn, status: 'failed', error: 'Reader stopped before this reply finished.' });
+      writeTurn(storage, { ...turn, status: 'failed', error: 'Pensive stopped before this reply finished.' });
     }
   });
 }

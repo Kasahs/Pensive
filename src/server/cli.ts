@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Provides the standalone Reader service and local backup and pairing commands.
+// Provides the standalone Pensive service and local backup and pairing commands.
 import { existsSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { restoreLibrary } from './files.js';
@@ -35,7 +35,7 @@ async function main() {
   const { command, profile, port, origin, rest } = argumentsFor(process.argv.slice(2));
   if (command === 'serve') {
     const service = await startService(profile, { port, origin });
-    process.stdout.write(`Reader is ready at ${service.socket}\n${service.port === undefined ? '' : `Authenticated API on http://127.0.0.1:${service.port}\n`}`);
+    process.stdout.write(`Pensive is ready at ${service.socket}\n${service.port === undefined ? '' : `Authenticated API on http://127.0.0.1:${service.port}\n`}`);
     const shutdown = () => { void service.close().then(() => { process.exitCode = 0; }); };
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);
@@ -43,7 +43,7 @@ async function main() {
   }
   if (command === 'restore' && rest[0]) {
     await restoreLibrary(resolve(rest[0]), profile);
-    process.stdout.write(`Restored Reader profile at ${profile}\n`);
+    process.stdout.write(`Restored Pensive profile at ${profile}\n`);
     return;
   }
   const socket = profileSocket(existsSync(profile) ? realpathSync(profile) : profile);
@@ -56,12 +56,12 @@ async function main() {
     await localJson(socket, '/v1/backup', 'POST', { destination: resolve(rest[0]) });
     process.stdout.write(`Saved complete library backup at ${resolve(rest[0])}\n`);
   } else {
-    process.stdout.write(`Reader commands\n  reader serve [--data-dir PATH] [--listen PORT] [--origin HTTPS_ORIGIN]\n  reader backup DESTINATION [--data-dir PATH]\n  reader restore BACKUP --data-dir NEW_PROFILE\n  reader pair | devices | revoke DEVICE_ID [--data-dir PATH]\n`);
+    process.stdout.write(`Pensive commands\n  pensive serve [--data-dir PATH] [--listen PORT] [--origin HTTPS_ORIGIN]\n  pensive backup DESTINATION [--data-dir PATH]\n  pensive restore BACKUP --data-dir NEW_PROFILE\n  pensive pair | devices | revoke DEVICE_ID [--data-dir PATH]\n`);
     if (command && !['help', '--help'].includes(command)) process.exitCode = 1;
   }
 }
 
 void main().catch(error => {
-  process.stderr.write(`Reader: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`Pensive: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });

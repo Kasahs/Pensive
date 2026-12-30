@@ -47,7 +47,7 @@ export async function saveSnapshotAsset(storage: Storage, digest: string, bytes:
 export async function saveSnapshot(storage: Storage, row: DocumentRow, snapshot: ArticleSnapshot, expected?: string) {
   const root = snapshot.resources.find(resource => resource.url === snapshot.url);
   if (root?.status !== 200 || !root.digest || !/^application\/xhtml\+xml\b|^text\/html\b/i.test(root.headers['content-type'] ?? '')) {
-    fail(422, 'The web page was unavailable when Reader saved it.');
+    fail(422, 'The web page was unavailable when Pensive saved it.');
   }
   const files = new Map<string, string>();
   const urls = new Set<string>();

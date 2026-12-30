@@ -1,4 +1,4 @@
-// Starts one Reader service per profile and owns orderly shutdown of its local resources.
+// Starts one Pensive service per profile and owns orderly shutdown of its local resources.
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -25,14 +25,14 @@ function profileLock(root: string): () => void {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     const original = lstatSync(file);
     const previous = JSON.parse(readFileSync(file, 'utf8')) as { pid: number };
-    if (!Number.isInteger(previous.pid) || previous.pid < 2) throw new Error('Reader could not verify the profile lock.');
+    if (!Number.isInteger(previous.pid) || previous.pid < 2) throw new Error('Pensive could not verify the profile lock.');
     try {
       process.kill(previous.pid, 0);
-      throw new Error('Reader is already running for this profile.');
+      throw new Error('Pensive is already running for this profile.');
     } catch (signalError) {
       if ((signalError as NodeJS.ErrnoException).code !== 'ESRCH') throw signalError;
     }
-    if (lstatSync(file).ino !== original.ino) throw new Error('Another Reader service is starting.');
+    if (lstatSync(file).ino !== original.ino) throw new Error('Another Pensive service is starting.');
     unlinkSync(file);
     writeFileSync(file, owner, { flag: 'wx', mode: 0o600 });
   }
@@ -69,7 +69,7 @@ export async function startService(profile: string, options: { port?: number; or
       });
     }
     if (existsSync(socket)) {
-      if (!lstatSync(socket).isSocket()) throw new Error('Reader’s socket path is occupied.');
+      if (!lstatSync(socket).isSocket()) throw new Error('Pensive’s socket path is occupied.');
       unlinkSync(socket);
     }
     local = server(true);

@@ -1,4 +1,4 @@
-// Adapts the Vercel AI Elements Chat, Message, Prompt Input, and Sources patterns for Reader.
+// Adapts the Vercel AI Elements Chat, Message, Prompt Input, and Sources patterns for Pensive.
 // The shadcn/ui patterns are editable React source: https://ui.shadcn.com/docs/ai-elements
 import { createContext, useContext, useLayoutEffect } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';

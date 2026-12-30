@@ -149,7 +149,7 @@ function CachedPage(props: ReadingViewProps & { themeSite: boolean; offset: RefO
           break;
         }
         case 'article:link': if (typeof value === 'string') openLink(value); break;
-        case 'article:missing': handlers.events.onMissing('Reader could not place this highlight on the page. Its quote and notes are still available.'); break;
+        case 'article:missing': handlers.events.onMissing('Pensive could not place this highlight on the page. Its quote and notes are still available.'); break;
         case 'article:navigation': handlers.onNavigation(value as ReadingNavigation); break;
         case 'article:position':
           if (Number.isInteger(value) && value >= 0 && value !== offset.current) {
@@ -223,7 +223,7 @@ function CachedPage(props: ReadingViewProps & { themeSite: boolean; offset: RefO
   return <div className="article-browser">
     <div className="article-page-slot" ref={mount} />
     {!ready && <div className="article-browser-status" role={failed ? 'alert' : 'status'}>
-      {failed ? 'Reader could not open the saved page. Use Reload to try again.' : 'Opening page…'}
+      {failed ? 'Pensive could not open the saved page. Use Reload to try again.' : 'Opening page…'}
     </div>}
   </div>;
 }

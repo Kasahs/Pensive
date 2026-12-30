@@ -1,4 +1,4 @@
-// Owns the macOS window, private service bridge, and isolated web surfaces.
+// Owns the macOS window, private service bridge, and isolated web surfaces, and the signed desktop updater.
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, utilityProcess } from 'electron';
 import type { IpcMainInvokeEvent, UtilityProcess } from 'electron';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { defaultProfile, localRequest, profileSocket } from '../server/local.js';
 import { createArticleBrowsers } from './articles.js';
+import { createUpdates } from './updates.js';
 
 const appOrigin = 'reader://app';
 const widgetOrigin = 'https://reader-widgets.invalid';
@@ -20,8 +21,11 @@ let child: UtilityProcess | undefined;
 let pendingOpen: string | undefined;
 let quitting = false;
 let articles: ReturnType<typeof createArticleBrowsers>;
+const updates = createUpdates(profile, state => {
+  if (window && !window.isDestroyed()) window.webContents.send('reader:update-state', state);
+});
 
-app.setName('Reader');
+app.setName('Pensive');
 app.setPath('userData', profile);
 app.commandLine.appendSwitch('site-per-process');
 protocol.registerSchemesAsPrivileged([{ scheme: 'reader', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } }]);
@@ -37,9 +41,9 @@ async function ensureService(): Promise<string> {
   }).catch(() => false);
   if (await check()) return socket;
   return await new Promise<string>((done, reject) => {
-    const processChild = utilityProcess.fork(join(desktop, 'service-child.js'), [canonical], { serviceName: 'Reader Library' });
+    const processChild = utilityProcess.fork(join(desktop, 'service-child.js'), [canonical], { serviceName: 'Pensive Library' });
     child = processChild;
-    const timer = setTimeout(() => { processChild.kill(); reject(new Error('The local Reader service did not start.')); }, 10000);
+    const timer = setTimeout(() => { processChild.kill(); reject(new Error('The local Pensive service did not start.')); }, 10000);
     processChild.on('message', (message: { ready?: boolean; socket?: string; error?: string }) => {
       clearTimeout(timer);
       if (message.ready && message.socket === socket) done(socket);
@@ -48,7 +52,7 @@ async function ensureService(): Promise<string> {
     processChild.on('exit', () => {
       clearTimeout(timer);
       if (child === processChild) { child = undefined; service = undefined; }
-      void check().then(ready => ready ? done(socket) : reject(new Error('The local Reader service stopped.')));
+      void check().then(ready => ready ? done(socket) : reject(new Error('The local Pensive service stopped.')));
     });
   });
 }
@@ -109,18 +113,22 @@ function configureSession() {
       for (const [name, value] of Object.entries(result.headers)) if (typeof value === 'string' && !['transfer-encoding', 'connection', 'keep-alive'].includes(name)) resultHeaders.set(name, value);
       return new Response(request.method === 'HEAD' ? null : Readable.toWeb(result) as ReadableStream<Uint8Array>, { status: result.statusCode ?? 500, headers: resultHeaders });
     } catch (error) {
-      return Response.json({ error: error instanceof Error ? error.message : 'The local Reader service is unavailable.' }, { status: 503 });
+      return Response.json({ error: error instanceof Error ? error.message : 'The local Pensive service is unavailable.' }, { status: 503 });
     }
   });
   return isolated;
 }
 
 function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
-  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !event.senderFrame.url.startsWith(`${appOrigin}/`)) throw new Error('This Reader action requires the desktop window.');
+  if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !event.senderFrame.url.startsWith(`${appOrigin}/`)) throw new Error('This Pensive action requires the desktop window.');
   return window;
 }
 
 function registerActions(): void {
+  ipcMain.handle('reader:update-state', event => { trustedWindow(event); return updates.state(); });
+  ipcMain.handle('reader:update-check', event => { trustedWindow(event); void updates.check(); });
+  ipcMain.handle('reader:update-install', event => { trustedWindow(event); return updates.install(); });
+  ipcMain.handle('reader:update-quit', event => { trustedWindow(event); if (updates.state().required) app.quit(); });
   ipcMain.handle('reader:choose-file', async event => {
     const pick = await dialog.showOpenDialog(trustedWindow(event), { properties: ['openFile'], filters: [{ name: 'Books and documents', extensions: ['pdf', 'epub'] }] });
     return pick.canceled ? null : pick.filePaths[0];
@@ -131,7 +139,7 @@ function registerActions(): void {
   });
   ipcMain.handle('reader:choose-backup', async event => {
     const day = new Date().toISOString().slice(0, 10);
-    const pick = await dialog.showSaveDialog(trustedWindow(event), { title: 'Export Reader library', defaultPath: `Reader ${day}.reader-backup` });
+    const pick = await dialog.showSaveDialog(trustedWindow(event), { title: 'Export Pensive library', defaultPath: `Pensive ${day}.reader-backup` });
     return pick.canceled ? null : pick.filePath;
   });
   ipcMain.handle('reader:external', async (event, value: string) => {
@@ -162,7 +170,7 @@ function registerActions(): void {
 function createWindow() {
   const browser = new BrowserWindow({
     width: 1380, height: 900, minWidth: 780, minHeight: 550, show: false,
-    title: 'Reader', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 17 },
+    title: 'Pensive', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 17 },
     backgroundColor: '#f5f2eb',
     webPreferences: { session: session.fromPartition('reader-local'), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, preload: join(desktop, 'preload.cjs') },
   });
@@ -206,10 +214,12 @@ void app.whenReady().then(() => {
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
   createWindow();
+  setTimeout(() => { void updates.initialize(); }, 1500).unref();
   app.on('activate', () => { if (!window) createWindow(); });
 });
 
 app.on('before-quit', event => {
+  updates.stop();
   if (!child || quitting) return;
   event.preventDefault();
   quitting = true;

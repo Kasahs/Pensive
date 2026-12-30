@@ -261,7 +261,7 @@ function EpubRendition({ bytes, location, handledJump, colours, highlights, even
       void schedule(step < 0 ? 'previous' : 'next', rendition => {
         if (paged) return paged.turn(step);
         return step < 0 ? rendition.prev() : rendition.next();
-      }, 'Reader could not turn this EPUB page.')
+      }, 'Pensive could not turn this EPUB page.')
         .finally(() => {
           turnPending = false;
           const next = queuedTurn;
@@ -465,7 +465,7 @@ function EpubRendition({ bytes, location, handledJump, colours, highlights, even
             const span = sectionScrollSpan(viewport, bounds, index);
             const top = viewport.scrollTop + bounds.top - viewport.getBoundingClientRect().top + (position - index) * span;
             viewport.scrollTo({ top: value === 0 ? 0 : top, behavior: 'instant' });
-          }, 'Reader could not seek to this EPUB position.').finally(() => {
+          }, 'Pensive could not seek to this EPUB position.').finally(() => {
             if (generation !== seekGeneration || abort.signal.aborted) return;
             seeking = false;
             updateBookPositionSoon();
@@ -563,7 +563,7 @@ function EpubRendition({ bytes, location, handledJump, colours, highlights, even
         for (const view of views.current) view.annotations.highlight(cfi, { id: mark.id }, () => status.current.events.onHighlight(mark.id), 'reader-epub-highlight', { fill: 'var(--mark)', 'fill-opacity': '1', 'mix-blend-mode': 'normal' });
         marks.current.set(mark.id, cfi);
       } catch {
-        status.current.events.onMissing('Reader could not render a saved EPUB highlight.');
+        status.current.events.onMissing('Pensive could not render a saved EPUB highlight.');
       }
     }
   }, [highlights, ready]);
@@ -577,7 +577,7 @@ function EpubRendition({ bytes, location, handledJump, colours, highlights, even
       const point = new EpubCFI(anchor.cfi);
       point.collapse(true);
       await open(point.toString());
-    }, 'Reader could not locate this EPUB passage.');
+    }, 'Pensive could not locate this EPUB passage.');
   }, [events.jump, handledJump, ready]);
 
   return <>

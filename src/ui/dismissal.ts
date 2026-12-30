@@ -1,4 +1,4 @@
-// Dismisses Reader's transient surfaces from the app or one of its reading frames.
+// Dismisses Pensive's transient surfaces from the app or one of its reading frames.
 import { useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 

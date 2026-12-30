@@ -93,3 +93,15 @@ History-journal
 *.swp
 *.swo
 *~
+
+# Documentation build products
+/docs/.vitepress/cache/
+/docs/.vitepress/dist/
+/docs/.vitepress/diagram-cache.json
+/docs/public/diagrams/
+/.pensive-data/
+/pensive-profile/
+/pensive-dev-profile/
+
+# Offline release signing key
+/.release-keys/
